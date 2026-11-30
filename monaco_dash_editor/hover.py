@@ -35,6 +35,16 @@ def _python_range(lines, node):
     }
 
 
+def _attribute_parts(node):
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None, ()
+    return node.id, tuple(reversed(parts))
+
+
 def build_python_hover_data(source: str, descriptions: Mapping[str, str]) -> dict:
     """Find exact Python names outside comments and strings.
 
@@ -105,21 +115,34 @@ def build_python_import_hover_data(source: str, descriptions: Mapping[str, str])
         raise ValueError(f"Cannot parse Python for import resolution: {error}") from error
 
     bindings = {}
+    module_bindings = {}
     ambiguous = set()
+
+    def bind(local_name, binding, target):
+        existing = bindings.get(local_name)
+        if existing is None:
+            existing = module_bindings.get(local_name)
+        current = (binding, target)
+        if existing is not None and existing != current:
+            ambiguous.add(local_name)
+        elif binding == "symbol":
+            bindings[local_name] = current
+        else:
+            module_bindings[local_name] = current
+
     for statement in tree.body:
-        if not isinstance(statement, ast.ImportFrom):
-            continue
-        for alias in statement.names:
-            if alias.name not in descriptions:
-                continue
-            local_name = alias.asname or alias.name
-            previous = bindings.get(local_name)
-            if previous is not None and previous != alias.name:
-                ambiguous.add(local_name)
-            else:
-                bindings[local_name] = alias.name
+        if isinstance(statement, ast.ImportFrom):
+            for alias in statement.names:
+                local_name = alias.asname or alias.name
+                bind(local_name, "symbol", alias.name)
+        elif isinstance(statement, ast.Import):
+            for alias in statement.names:
+                local_name = alias.asname or alias.name.split(".", 1)[0]
+                visible_module = alias.asname or alias.name
+                bind(local_name, "module", (visible_module, alias.name))
     for name in ambiguous:
         bindings.pop(name, None)
+        module_bindings.pop(name, None)
 
     lines = lexical_source.split("\n")
     items = []
@@ -192,13 +215,54 @@ def build_python_import_hover_data(source: str, descriptions: Mapping[str, str])
                 is_import_binding = symbol.is_imported() and not symbol.is_assigned()
             else:
                 is_import_binding = symbol.is_global()
-            if not is_import_binding:
+            if not is_import_binding or bindings[node.id][0] != "symbol":
                 return
-            imported_name = bindings[node.id]
+            imported_name = bindings[node.id][1]
+            if imported_name not in descriptions:
+                return
             items.append({
                 "range": _python_range(lines, node),
                 "markdown": descriptions[imported_name],
             })
+
+        def visit_Attribute(self, node):
+            if not isinstance(node.ctx, ast.Load):
+                self.generic_visit(node)
+                return
+            root, attributes = _attribute_parts(node)
+            binding = module_bindings.get(root)
+            if binding and node.attr in descriptions:
+                try:
+                    symbol = self.scope.lookup(root)
+                except KeyError:
+                    symbol = None
+                if self.scope is module_symbols:
+                    is_import_binding = (
+                        symbol is not None and symbol.is_imported() and not symbol.is_assigned()
+                    )
+                else:
+                    is_import_binding = symbol is not None and symbol.is_global()
+                visible_module, _imported_module = binding[1]
+                if (
+                    is_import_binding
+                    and ".".join((root, *attributes[:-1])) == visible_module
+                ):
+                    end_line = lines[node.end_lineno - 1]
+                    end_prefix = end_line.encode("utf-8")[:node.end_col_offset].decode("utf-8")
+                    token_start = (
+                        end_line.encode("utf-8")[:node.end_col_offset - len(node.attr.encode("utf-8"))]
+                        .decode("utf-8")
+                    )
+                    items.append({
+                        "range": {
+                            "startLineNumber": node.end_lineno,
+                            "startColumn": len(token_start.encode("utf-16-le")) // 2 + 1,
+                            "endLineNumber": node.end_lineno,
+                            "endColumn": len(end_prefix.encode("utf-16-le")) // 2 + 1,
+                        },
+                        "markdown": descriptions[node.attr],
+                    })
+            self.visit(node.value)
 
     ReferenceVisitor().visit(tree)
     items.sort(key=lambda item: (

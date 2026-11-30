@@ -169,3 +169,41 @@ RangeParameter()
         rebound_source, {"RangeParameter": "description"}
     )
     assert rebound["items"] == []
+
+
+@pytest.mark.parametrize(
+    "import_statement,reference",
+    [
+        ("import package", "package.RangeParameter"),
+        ("import package.module", "package.module.RangeParameter"),
+        ("import package.module as pm", "pm.RangeParameter"),
+    ],
+)
+def test_import_hover_resolves_qualified_module_references(import_statement, reference):
+    source = f"{import_statement}\nvalue = '😀'; {reference}()"
+    data = build_python_import_hover_data(source, {"RangeParameter": "description"})
+    prefix = f"value = '😀'; {reference[:-len('RangeParameter')]}"
+    end = f"value = '😀'; {reference}"
+    assert data["items"] == [{
+        "range": {
+            "startLineNumber": 2,
+            "startColumn": len(prefix.encode("utf-16-le")) // 2 + 1,
+            "endLineNumber": 2,
+            "endColumn": len(end.encode("utf-16-le")) // 2 + 1,
+        },
+        "markdown": "description",
+    }]
+
+
+def test_qualified_import_hover_skips_local_module_alias_shadowing():
+    source = """import package.module as pm
+def parameter_shadow(pm):
+    return pm.RangeParameter()
+def local_shadow():
+    pm = object()
+    return pm.RangeParameter()
+def imported():
+    return pm.RangeParameter()
+"""
+    data = build_python_import_hover_data(source, {"RangeParameter": "description"})
+    assert [item["range"]["startLineNumber"] for item in data["items"]] == [8]

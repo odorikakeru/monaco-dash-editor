@@ -223,10 +223,11 @@ definitions and attribute names with the same spelling also match; aliases,
 imports and local shadowing are not resolved. Tokenization follows the Python
 interpreter running the helper, not an independently chosen grammar.
 
-### Resolve direct imports and aliases
+### Resolve direct and qualified imports
 
 For code that imports catalog symbols, use the AST-based helper to resolve
-top-level `from ... import ...` bindings and local aliases:
+top-level `from ... import ...` bindings, local aliases and qualified module
+references:
 
 ```python
 from monaco_dash_editor import build_python_import_hover_data
@@ -235,6 +236,11 @@ source = """from adams.parameters import RangeParameter as RP
 parameter = RP(1, 10)
 """
 hover_data = build_python_import_hover_data(source, descriptions)
+
+qualified_source = """import adams.parameters as params
+parameter = params.RangeParameter(1, 10)
+"""
+qualified_hover_data = build_python_import_hover_data(qualified_source, descriptions)
 ```
 
 Hover ranges are generated for references that resolve to the imported symbol,
@@ -243,13 +249,14 @@ assignments that shadow the import are excluded. F-string expressions are
 treated as Python expressions. As with the lexical helper, this is a local,
 static analysis feature; it does not import or execute the user's code.
 
-This first semantic step only recognizes unambiguous, top-level `from` imports
-whose imported names are present in the description catalog. It does not follow
-re-exports, dynamic or conditional imports, `import package` attribute chains,
-or control-flow-dependent rebinding; comprehensions are skipped. Invalid or
-incomplete Python raises `ValueError`. Use `build_python_hover_data` when
-lexical name matching is preferred, or provide explicit ranges when the
-application has richer semantic information.
+This first semantic step only recognizes unambiguous, top-level imports. Imported
+symbol names must be present in the description catalog; qualified references
+must use the directly imported module path (or its explicit alias). It does not
+follow re-exports, dynamic or conditional imports, or control-flow-dependent
+rebinding; comprehensions are skipped. Invalid or incomplete Python raises
+`ValueError`. Use `build_python_hover_data` when lexical name matching is
+preferred, or provide explicit ranges when the application has richer semantic
+information.
 
 To refresh after edits:
 
