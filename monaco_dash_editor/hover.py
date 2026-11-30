@@ -7,6 +7,7 @@ import symtable
 import token
 import tokenize
 from collections.abc import Mapping
+from typing import Optional
 
 
 def _validate_source_and_descriptions(source, descriptions):
@@ -314,17 +315,40 @@ def build_python_completion_data(
 
 
 def build_python_import_completion_data(
-    source: str, descriptions: Mapping[str, str], *, kind: str = "Class"
+    source: str,
+    descriptions: Mapping[str, str],
+    *,
+    module_catalog: Optional[Mapping[str, Mapping[str, str]]] = None,
+    kind: str = "Class",
 ) -> dict:
-    """Build completions for catalog symbols imported directly in Python source.
+    """Build completions for catalog symbols imported by Python source.
 
     Top-level ``from ... import Name [as Alias]`` bindings become suggestions
     under their local names. Names shadowed by module assignments are omitted;
-    function and class scopes that bind the same name carry a line exclusion so
-    Monaco can suppress that suggestion in the shadowing scope.
+    function and class scopes annotate whether each suggestion is in scope.
+    Optional module catalogs add qualified suggestions for direct ``import``
+    statements. Nothing in the source is imported or executed.
     """
     lexical_source = _validate_source_and_descriptions(source, descriptions)
     _validate_completion_kind(kind)
+    if module_catalog is None:
+        module_catalog = {}
+    elif not isinstance(module_catalog, Mapping):
+        raise TypeError("module_catalog must map module paths to symbol descriptions")
+    for module_name, members in module_catalog.items():
+        if (
+            not isinstance(module_name, str) or
+            any(not part.isidentifier() or keyword.iskeyword(part)
+                for part in module_name.split("."))
+        ):
+            raise ValueError(f"Not a Python module path: {module_name!r}")
+        if not isinstance(members, Mapping):
+            raise TypeError(f"Catalog for {module_name!r} must map names to descriptions")
+        for name, description in members.items():
+            if not isinstance(name, str) or not name.isidentifier() or keyword.iskeyword(name):
+                raise ValueError(f"Not a Python identifier: {name!r}")
+            if not isinstance(description, str):
+                raise TypeError(f"Description for {module_name}.{name} must be a string")
     try:
         tree = ast.parse(lexical_source)
         module_symbols = symtable.symtable(lexical_source, "<string>", "exec")
@@ -348,6 +372,23 @@ def build_python_import_completion_data(
     for name in ambiguous:
         imports.pop(name, None)
 
+    module_imports = {}
+    ambiguous_modules = set()
+    for statement in tree.body:
+        if not isinstance(statement, ast.Import):
+            continue
+        for alias in statement.names:
+            if alias.name not in module_catalog:
+                continue
+            local_name = alias.asname or alias.name.split(".", 1)[0]
+            binding = (alias.name, alias.asname or alias.name)
+            if local_name in module_imports and module_imports[local_name] != binding:
+                ambiguous_modules.add(local_name)
+            else:
+                module_imports[local_name] = binding
+    for name in ambiguous_modules:
+        module_imports.pop(name, None)
+
     module_scope = {}
     for local_name, imported_name in imports.items():
         try:
@@ -357,7 +398,17 @@ def build_python_import_completion_data(
         if symbol.is_imported() and not symbol.is_assigned():
             module_scope[local_name] = imported_name[2]
 
-    scope_ranges = {name: [] for name in module_scope}
+    visible_modules = {}
+    for local_name, binding in module_imports.items():
+        try:
+            symbol = module_symbols.lookup(local_name)
+        except KeyError:
+            continue
+        if symbol.is_imported() and not symbol.is_assigned():
+            visible_modules[local_name] = binding
+
+    scope_names = set(module_scope) | set(visible_modules)
+    scope_ranges = {name: [] for name in scope_names}
 
     def collect_shadowed_scopes(node, parent_symbols):
         for child_node in ast.iter_child_nodes(node):
@@ -374,7 +425,7 @@ def build_python_import_completion_data(
             if child_symbols is None:
                 continue
             scope_start = child_node.body[0].lineno if child_node.body else child_node.end_lineno
-            for name in module_scope:
+            for name in scope_names:
                 try:
                     symbol = child_symbols.lookup(name)
                 except KeyError:
@@ -405,4 +456,23 @@ def build_python_import_completion_data(
         if ranges:
             item["scopeRanges"] = ranges
         items.append(item)
+    seen = set()
+    for local_name, (module_name, qualifier) in visible_modules.items():
+        for name, description in module_catalog[module_name].items():
+            identity = (qualifier, name)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            item = {
+                "label": name,
+                "insertText": name,
+                "kind": kind,
+                "detail": f"Imported from {module_name}",
+                "documentation": description,
+                "qualifier": qualifier,
+            }
+            ranges = scope_ranges[local_name]
+            if ranges:
+                item["scopeRanges"] = ranges
+            items.append(item)
     return {"items": items}

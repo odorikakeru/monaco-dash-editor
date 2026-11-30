@@ -178,13 +178,28 @@ editor = MonacoDashEditor(
 )
 ```
 
-Only catalog entries brought in by an unambiguous top-level `from ... import
-Name [as Alias]` are suggested, using their local names (including aliases).
-Names rebound at module scope are omitted. Function/class scopes that locally
-shadow an imported name suppress that suggestion in the shadowing scope.
-Update `completionData` when the source changes, for example from a Dash
-callback. Invalid or incomplete Python raises `ValueError`; catch it in the
-application and return `None` while the source is being edited.
+Only catalog entries brought in by unambiguous top-level imports are suggested.
+For `from ... import Name [as Alias]`, suggestions use the local names. To also
+offer qualified members for module imports, pass a module catalog keyed by its
+exact module path:
+
+```python
+module_catalog = {
+    "adams.parameters": {
+        "RangeParameter": "Handles ranged parameters with a min and max.",
+    },
+}
+completion_data = build_python_import_completion_data(
+    script, {}, module_catalog=module_catalog,
+)
+```
+
+For `import adams.parameters as params`, these members are suggested after
+`params.`. Names rebound at module scope are omitted. Function/class scopes
+that locally shadow an imported name suppress that suggestion in the
+shadowing scope. Update `completionData` when the source changes, for example
+from a Dash callback. Invalid or incomplete Python raises `ValueError`; catch
+it in the application and return `None` while the source is being edited.
 
 This is still a bounded static feature: it does not follow conditional imports,
 re-exports, dynamic imports, or control-flow-dependent rebinding. Suggestions

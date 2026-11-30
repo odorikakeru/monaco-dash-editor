@@ -55,6 +55,8 @@ Keyword arguments:
 
         - kind (string; optional)
 
+        - qualifier (string; optional)
+
         - scopeRanges (list of dicts; optional)
 
             `scopeRanges` is a list of dicts with keys:
@@ -208,6 +210,7 @@ Keyword arguments:
             "detail": NotRequired[str],
             "documentation": NotRequired[str],
             "kind": NotRequired[str],
+            "qualifier": NotRequired[str],
             "scopeRanges": NotRequired[typing.Sequence["CompletionDataItemsScopeRanges"]]
         }
     )

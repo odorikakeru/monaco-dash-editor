@@ -90,6 +90,7 @@ test('completion catalogs are validated and isolated to their editor model', () 
         {},
         {items: [null]},
         {items: [{label: 'A', kind: 'NotAMonacoKind'}]},
+        {items: [{label: 'A', qualifier: 'invalid module'}]},
         {items: [{label: 'A', scopeRanges: [{startLineNumber: 3, endLineNumber: 2, available: false}]}]},
         {items: [{label: 'A', scopeRanges: [{startLineNumber: 1, endLineNumber: 2}]}]},
         {items: [{label: 'A'}, {label: 'A'}]},
@@ -145,4 +146,19 @@ test('completion catalogs are validated and isolated to their editor model', () 
     assert.equal(completionItemsAt(
         scoped, scopedModel, scopedModel, {lineNumber: 21, column: 1}, monaco
     ).suggestions.length, 1);
+
+    const qualified = {
+        items: [{label: 'RangeParameter', qualifier: 'params'}],
+    };
+    const qualifiedModel = {
+        getWordUntilPosition: () => ({word: 'RangeP', startColumn: 8, endColumn: 14}),
+        getLineContent: () => 'params.RangeP',
+    };
+    assert.equal(completionItemsAt(
+        qualified, qualifiedModel, qualifiedModel, {lineNumber: 1, column: 14}, monaco
+    ).suggestions.length, 1);
+    qualifiedModel.getLineContent = () => 'other.RangeP';
+    assert.equal(completionItemsAt(
+        qualified, qualifiedModel, qualifiedModel, {lineNumber: 1, column: 14}, monaco
+    ).suggestions.length, 0);
 });

@@ -161,6 +161,38 @@ def test_import_completion_data_rejects_invalid_python_and_kind():
             {"RangeParameter": "description"},
             kind="Unknown",
         )
+    with pytest.raises(ValueError, match="module path"):
+        build_python_import_completion_data(
+            "import package", {}, module_catalog={"not a path": {}}
+        )
+
+
+def test_import_completion_data_can_offer_module_qualified_members():
+    source = """import package.parameters as params
+def shadow(params):
+    return params.RangeParameter()
+def imported():
+    return params.RangeParameter()
+"""
+    data = build_python_import_completion_data(
+        source,
+        {},
+        module_catalog={
+            "package.parameters": {"RangeParameter": "A ranged parameter"}
+        },
+    )
+    assert data["items"] == [{
+        "label": "RangeParameter",
+        "insertText": "RangeParameter",
+        "kind": "Class",
+        "detail": "Imported from package.parameters",
+        "documentation": "A ranged parameter",
+        "qualifier": "params",
+        "scopeRanges": [
+            {"startLineNumber": 3, "endLineNumber": 3, "available": False},
+            {"startLineNumber": 5, "endLineNumber": 5, "available": True},
+        ],
+    }]
 
 
 def test_import_hover_resolves_aliases_and_respects_scope_shadowing():

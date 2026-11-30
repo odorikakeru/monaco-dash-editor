@@ -63,6 +63,11 @@ export function validateCompletionData(data) {
             (item.detail != null && typeof item.detail !== 'string') ||
             (item.documentation != null && typeof item.documentation !== 'string') ||
             (item.kind != null && !kinds.has(item.kind)) ||
+            (item.qualifier != null && (
+                typeof item.qualifier !== 'string' ||
+                !/^[\p{ID_Start}_][\p{ID_Continue}_]*(?:\.[\p{ID_Start}_][\p{ID_Continue}_]*)*$/u
+                    .test(item.qualifier)
+            )) ||
             (item.scopeRanges != null && (
                 !Array.isArray(item.scopeRanges) ||
                 item.scopeRanges.some((scope) => (
@@ -77,10 +82,11 @@ export function validateCompletionData(data) {
                 'completionData items require a label and valid optional text fields'
             );
         }
-        if (names.has(item.label)) {
+        const identity = `${item.qualifier || ''}\u0000${item.label}`;
+        if (names.has(identity)) {
             throw new Error(`Duplicate completion label: ${item.label}`);
         }
-        names.add(item.label);
+        names.add(identity);
     }
     return data;
 }
@@ -99,9 +105,16 @@ export function completionItemsAt(data, model, expectedModel, position, monaco) 
     const prefix = word.word.toLocaleLowerCase();
     return {
         suggestions: data.items
-            .filter(({label, scopeRanges = []}) => {
+            .filter(({label, qualifier, scopeRanges = []}) => {
                 if (!label.toLocaleLowerCase().startsWith(prefix)) {
                     return false;
+                }
+                if (qualifier) {
+                    const linePrefix = model.getLineContent(position.lineNumber)
+                        .slice(0, word.startColumn - 1);
+                    if (!linePrefix.endsWith(`${qualifier}.`)) {
+                        return false;
+                    }
                 }
                 const scopes = scopeRanges
                     .filter(({startLineNumber, endLineNumber}) => (

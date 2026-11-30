@@ -386,6 +386,7 @@ MonacoDashEditor.propTypes = {
             detail: PropTypes.string,
             documentation: PropTypes.string,
             kind: PropTypes.string,
+            qualifier: PropTypes.string,
             scopeRanges: PropTypes.arrayOf(PropTypes.shape({
                 startLineNumber: PropTypes.number.isRequired,
                 endLineNumber: PropTypes.number.isRequired,
