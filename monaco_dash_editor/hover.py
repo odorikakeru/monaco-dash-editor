@@ -271,6 +271,21 @@ def build_python_import_hover_data(source: str, descriptions: Mapping[str, str])
     return {"source": source, "items": items}
 
 
+_COMPLETION_KINDS = {
+    "Text", "Method", "Function", "Constructor", "Field", "Variable", "Class",
+    "Struct", "Interface", "Module", "Property", "Event", "Operator", "Unit",
+    "Value", "Constant", "Enum", "EnumMember", "Keyword", "Snippet", "Color",
+    "File", "Reference", "Folder", "TypeParameter", "User", "Issue",
+}
+
+
+def _validate_completion_kind(kind):
+    if not isinstance(kind, str):
+        raise TypeError("kind must be a Monaco completion kind string")
+    if kind not in _COMPLETION_KINDS:
+        raise ValueError(f"Unknown Monaco completion kind: {kind!r}")
+
+
 def build_python_completion_data(
     descriptions: Mapping[str, str], *, kind: str = "Class"
 ) -> dict:
@@ -281,16 +296,7 @@ def build_python_completion_data(
     """
     if not isinstance(descriptions, Mapping):
         raise TypeError("descriptions must map Python identifiers to Markdown strings")
-    completion_kinds = {
-        "Text", "Method", "Function", "Constructor", "Field", "Variable", "Class",
-        "Struct", "Interface", "Module", "Property", "Event", "Operator", "Unit",
-        "Value", "Constant", "Enum", "EnumMember", "Keyword", "Snippet", "Color",
-        "File", "Reference", "Folder", "TypeParameter", "User", "Issue",
-    }
-    if not isinstance(kind, str):
-        raise TypeError("kind must be a Monaco completion kind string")
-    if kind not in completion_kinds:
-        raise ValueError(f"Unknown Monaco completion kind: {kind!r}")
+    _validate_completion_kind(kind)
     items = []
     for name, description in descriptions.items():
         if not isinstance(name, str) or not name.isidentifier() or keyword.iskeyword(name):
@@ -304,4 +310,99 @@ def build_python_completion_data(
             "detail": f"Application {kind.lower()}",
             "documentation": description,
         })
+    return {"items": items}
+
+
+def build_python_import_completion_data(
+    source: str, descriptions: Mapping[str, str], *, kind: str = "Class"
+) -> dict:
+    """Build completions for catalog symbols imported directly in Python source.
+
+    Top-level ``from ... import Name [as Alias]`` bindings become suggestions
+    under their local names. Names shadowed by module assignments are omitted;
+    function and class scopes that bind the same name carry a line exclusion so
+    Monaco can suppress that suggestion in the shadowing scope.
+    """
+    lexical_source = _validate_source_and_descriptions(source, descriptions)
+    _validate_completion_kind(kind)
+    try:
+        tree = ast.parse(lexical_source)
+        module_symbols = symtable.symtable(lexical_source, "<string>", "exec")
+    except (SyntaxError, ValueError) as error:
+        raise ValueError(f"Cannot parse Python for completion data: {error}") from error
+
+    imports = {}
+    ambiguous = set()
+    for statement in tree.body:
+        if not isinstance(statement, ast.ImportFrom):
+            continue
+        for alias in statement.names:
+            if alias.name not in descriptions:
+                continue
+            local_name = alias.asname or alias.name
+            binding = (statement.level, statement.module, alias.name)
+            if local_name in imports and imports[local_name] != binding:
+                ambiguous.add(local_name)
+            else:
+                imports[local_name] = binding
+    for name in ambiguous:
+        imports.pop(name, None)
+
+    module_scope = {}
+    for local_name, imported_name in imports.items():
+        try:
+            symbol = module_symbols.lookup(local_name)
+        except KeyError:
+            continue
+        if symbol.is_imported() and not symbol.is_assigned():
+            module_scope[local_name] = imported_name[2]
+
+    scope_ranges = {name: [] for name in module_scope}
+
+    def collect_shadowed_scopes(node, parent_symbols):
+        for child_node in ast.iter_child_nodes(node):
+            if not isinstance(child_node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                collect_shadowed_scopes(child_node, parent_symbols)
+                continue
+            child_type = "class" if isinstance(child_node, ast.ClassDef) else "function"
+            child_symbols = next((
+                candidate for candidate in parent_symbols.get_children()
+                if candidate.get_name() == child_node.name
+                and candidate.get_lineno() == child_node.lineno
+                and candidate.get_type() == child_type
+            ), None)
+            if child_symbols is None:
+                continue
+            scope_start = child_node.body[0].lineno if child_node.body else child_node.end_lineno
+            for name in module_scope:
+                try:
+                    symbol = child_symbols.lookup(name)
+                except KeyError:
+                    available = True
+                else:
+                    available = not (
+                        (symbol.is_local() or symbol.is_free()) and
+                        not symbol.is_global()
+                    )
+                scope_ranges[name].append({
+                    "startLineNumber": scope_start,
+                    "endLineNumber": child_node.end_lineno,
+                    "available": available,
+                })
+            collect_shadowed_scopes(child_node, child_symbols)
+
+    collect_shadowed_scopes(tree, module_symbols)
+    items = []
+    for local_name, imported_name in module_scope.items():
+        item = {
+            "label": local_name,
+            "insertText": local_name,
+            "kind": kind,
+            "detail": f"Imported {kind.lower()}",
+            "documentation": descriptions[imported_name],
+        }
+        ranges = scope_ranges[local_name]
+        if ranges:
+            item["scopeRanges"] = ranges
+        items.append(item)
     return {"items": items}

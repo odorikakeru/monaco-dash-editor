@@ -3,6 +3,7 @@ import pytest
 from monaco_dash_editor import (
     build_python_completion_data,
     build_python_hover_data,
+    build_python_import_completion_data,
     build_python_import_hover_data,
 )
 
@@ -101,6 +102,65 @@ def test_python_completion_catalog_reuses_descriptions_and_kind():
         build_python_completion_data(catalog, kind="Unknown")
     with pytest.raises(TypeError, match="kind"):
         build_python_completion_data(catalog, kind=[])
+
+
+def test_import_completion_data_uses_aliases_and_scope_shadowing():
+    source = """from package import RangeParameter as RP
+def imported():
+    return RP()
+def parameter_shadow(RP):
+    return RP()
+def local_shadow():
+    RP = object()
+    return RP()
+class ClassShadow:
+    RP = object()
+    def method(self):
+        return RP()
+"""
+    data = build_python_import_completion_data(
+        source, {"RangeParameter": "Ranged parameters"}
+    )
+    assert data["items"] == [{
+        "label": "RP",
+        "insertText": "RP",
+        "kind": "Class",
+        "detail": "Imported class",
+        "documentation": "Ranged parameters",
+        "scopeRanges": [
+            {"startLineNumber": 3, "endLineNumber": 3, "available": True},
+            {"startLineNumber": 5, "endLineNumber": 5, "available": False},
+            {"startLineNumber": 7, "endLineNumber": 8, "available": False},
+            {"startLineNumber": 10, "endLineNumber": 12, "available": False},
+            {"startLineNumber": 12, "endLineNumber": 12, "available": True},
+        ],
+    }]
+
+
+def test_import_completion_data_omits_unimported_ambiguous_and_rebound_names():
+    catalog = {"RangeParameter": "Ranged parameters", "Mode": "Enum mode"}
+    assert build_python_import_completion_data(
+        "value = 1", catalog
+    ) == {"items": []}
+    ambiguous = """from first import RangeParameter as RP
+from second import RangeParameter as RP
+"""
+    assert build_python_import_completion_data(ambiguous, catalog) == {"items": []}
+    rebound = "from package import RangeParameter\nRangeParameter = object()\n"
+    assert build_python_import_completion_data(rebound, catalog) == {"items": []}
+
+
+def test_import_completion_data_rejects_invalid_python_and_kind():
+    with pytest.raises(ValueError, match="Cannot parse Python"):
+        build_python_import_completion_data(
+            "from package import (", {"RangeParameter": "description"}
+        )
+    with pytest.raises(ValueError, match="Unknown Monaco completion kind"):
+        build_python_import_completion_data(
+            "from package import RangeParameter",
+            {"RangeParameter": "description"},
+            kind="Unknown",
+        )
 
 
 def test_import_hover_resolves_aliases_and_respects_scope_shadowing():

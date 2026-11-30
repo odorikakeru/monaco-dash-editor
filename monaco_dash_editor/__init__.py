@@ -6,6 +6,7 @@ from ._imports_ import __all__
 from .hover import (
     build_python_completion_data,
     build_python_hover_data,
+    build_python_import_completion_data,
     build_python_import_hover_data,
 )
 
@@ -35,5 +36,6 @@ __all__ = [
     *__all__,
     "build_python_completion_data",
     "build_python_hover_data",
+    "build_python_import_completion_data",
     "build_python_import_hover_data",
 ]

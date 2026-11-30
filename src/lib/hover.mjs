@@ -62,7 +62,17 @@ export function validateCompletionData(data) {
             typeof (item.insertText ?? item.label) !== 'string' ||
             (item.detail != null && typeof item.detail !== 'string') ||
             (item.documentation != null && typeof item.documentation !== 'string') ||
-            (item.kind != null && !kinds.has(item.kind))) {
+            (item.kind != null && !kinds.has(item.kind)) ||
+            (item.scopeRanges != null && (
+                !Array.isArray(item.scopeRanges) ||
+                item.scopeRanges.some((scope) => (
+                    !scope ||
+                    !Number.isInteger(scope.startLineNumber) || scope.startLineNumber < 1 ||
+                    !Number.isInteger(scope.endLineNumber) ||
+                    scope.endLineNumber < scope.startLineNumber ||
+                    typeof scope.available !== 'boolean'
+                ))
+            ))) {
             throw new Error(
                 'completionData items require a label and valid optional text fields'
             );
@@ -89,7 +99,21 @@ export function completionItemsAt(data, model, expectedModel, position, monaco) 
     const prefix = word.word.toLocaleLowerCase();
     return {
         suggestions: data.items
-            .filter(({label}) => label.toLocaleLowerCase().startsWith(prefix))
+            .filter(({label, scopeRanges = []}) => {
+                if (!label.toLocaleLowerCase().startsWith(prefix)) {
+                    return false;
+                }
+                const scopes = scopeRanges
+                    .filter(({startLineNumber, endLineNumber}) => (
+                        position.lineNumber >= startLineNumber &&
+                        position.lineNumber <= endLineNumber
+                    ))
+                    .sort((left, right) => (
+                        (left.endLineNumber - left.startLineNumber) -
+                        (right.endLineNumber - right.startLineNumber)
+                    ));
+                return scopes.length === 0 || scopes[0].available;
+            })
             .map((item) => ({
                 label: item.label,
                 insertText: item.insertText ?? item.label,

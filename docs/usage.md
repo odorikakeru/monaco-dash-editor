@@ -155,12 +155,42 @@ current Monaco word and merges custom results with the language's built-in
 suggestions. Catalog data is sent to the browser with the layout; keep it
 reasonably small.
 
-These are **catalog suggestions, not semantic IntelliSense**. Monaco may offer
-a symbol inside a comment, string, or unrelated scope, and imported aliases or
-local shadowing are not resolved. Results are filtered by the current word
-prefix, not by Python scope or syntax. This extension makes no server request
-while typing; update `completionData` through a Dash callback if the catalog
-changes.
+These are **catalog suggestions, not semantic IntelliSense**. The generic
+catalog helper does not resolve imported aliases, local shadowing, comments,
+strings, or Python syntax. Results are filtered by the current word prefix.
+For imported symbols and basic scope filtering, use the import-aware helper
+below. The component itself makes no request when showing suggestions; a Dash
+callback that recomputes completion data does run when its inputs change.
+
+### Import-aware Python completions
+
+Build suggestions from the names imported by the current source:
+
+```python
+from monaco_dash_editor import build_python_import_completion_data
+
+completion_data = build_python_import_completion_data(script, descriptions)
+editor = MonacoDashEditor(
+    id="script",
+    language="python",
+    value=script,
+    completionData=completion_data,
+)
+```
+
+Only catalog entries brought in by an unambiguous top-level `from ... import
+Name [as Alias]` are suggested, using their local names (including aliases).
+Names rebound at module scope are omitted. Function/class scopes that locally
+shadow an imported name suppress that suggestion in the shadowing scope.
+Update `completionData` when the source changes, for example from a Dash
+callback. Invalid or incomplete Python raises `ValueError`; catch it in the
+application and return `None` while the source is being edited.
+
+This is still a bounded static feature: it does not follow conditional imports,
+re-exports, dynamic imports, or control-flow-dependent rebinding. Suggestions
+may still appear in comments and strings, and are not filtered by expression
+type or expected argument type. Catalog completion data is sent to the browser
+with the layout; keep it reasonably small.
 
 ## Jump to and highlight a range
 

@@ -55,6 +55,16 @@ Keyword arguments:
 
         - kind (string; optional)
 
+        - scopeRanges (list of dicts; optional)
+
+            `scopeRanges` is a list of dicts with keys:
+
+            - startLineNumber (number; required)
+
+            - endLineNumber (number; required)
+
+            - available (boolean; required)
+
 - error (dict; optional):
     Output: the latest failure, or None. Runtime failures remain until
     remount; invalid_hover_data clears when a valid mapping is
@@ -181,6 +191,15 @@ Keyword arguments:
         }
     )
 
+    CompletionDataItemsScopeRanges = TypedDict(
+        "CompletionDataItemsScopeRanges",
+            {
+            "startLineNumber": NumberType,
+            "endLineNumber": NumberType,
+            "available": bool
+        }
+    )
+
     CompletionDataItems = TypedDict(
         "CompletionDataItems",
             {
@@ -188,7 +207,8 @@ Keyword arguments:
             "insertText": NotRequired[str],
             "detail": NotRequired[str],
             "documentation": NotRequired[str],
-            "kind": NotRequired[str]
+            "kind": NotRequired[str],
+            "scopeRanges": NotRequired[typing.Sequence["CompletionDataItemsScopeRanges"]]
         }
     )
 

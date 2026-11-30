@@ -90,6 +90,8 @@ test('completion catalogs are validated and isolated to their editor model', () 
         {},
         {items: [null]},
         {items: [{label: 'A', kind: 'NotAMonacoKind'}]},
+        {items: [{label: 'A', scopeRanges: [{startLineNumber: 3, endLineNumber: 2, available: false}]}]},
+        {items: [{label: 'A', scopeRanges: [{startLineNumber: 1, endLineNumber: 2}]}]},
         {items: [{label: 'A'}, {label: 'A'}]},
         {items: [{label: 'A', insertText: 42}]},
     ]) {
@@ -121,4 +123,26 @@ test('completion catalogs are validated and isolated to their editor model', () 
             startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 8,
         },
     });
+
+    const scoped = {
+        items: [{
+            label: 'RangeParameter',
+            scopeRanges: [
+                {startLineNumber: 2, endLineNumber: 20, available: false},
+                {startLineNumber: 8, endLineNumber: 10, available: true},
+            ],
+        }],
+    };
+    const scopedModel = {
+        getWordUntilPosition: () => ({word: '', startColumn: 1, endColumn: 1}),
+    };
+    assert.equal(completionItemsAt(
+        scoped, scopedModel, scopedModel, {lineNumber: 4, column: 1}, monaco
+    ).suggestions.length, 0);
+    assert.equal(completionItemsAt(
+        scoped, scopedModel, scopedModel, {lineNumber: 9, column: 1}, monaco
+    ).suggestions.length, 1);
+    assert.equal(completionItemsAt(
+        scoped, scopedModel, scopedModel, {lineNumber: 21, column: 1}, monaco
+    ).suggestions.length, 1);
 });
