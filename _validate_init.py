@@ -1,12 +1,12 @@
 """
-DO NOT MODIFY
-This file is used to validate your publish settings.
+Validate the local runtime manifest and source distribution inclusion rules.
 """
 from __future__ import print_function
 
-import os
 import sys
 import importlib
+from pathlib import Path
+from setuptools._distutils.filelist import FileList
 
 
 components_package = 'monaco_dash_editor'
@@ -19,8 +19,16 @@ Warning {} was not found in `MANIFEST.in`!
 It will not be included in the build!
 '''
 
-with open('MANIFEST.in', 'r') as f:
-    manifest = f.read()
+root = Path(__file__).parent
+manifest = FileList()
+manifest.set_allfiles([
+    path.relative_to(root).as_posix()
+    for directory in (root / components_package, root / 'docs')
+    for path in directory.rglob('*')
+    if path.is_file()
+] + ['README.md', 'LICENSE', 'package.json'])
+for line in (root / 'MANIFEST.in').read_text().splitlines():
+    manifest.process_template_line(line)
 
 
 def check_dist(dist, filename):
@@ -40,28 +48,31 @@ def check_dist(dist, filename):
 
 
 def check_manifest(filename):
-    return filename in manifest
+    return filename in manifest.files
 
 
 def check_file(dist, filename):
+    valid = True
     if not check_dist(dist, filename):
         print(
             missing_dist_msg.format(filename, components_package, '_js_dist'),
             file=sys.stderr
         )
-    if not check_manifest(filename):
+        valid = False
+    if not check_manifest(components_package + '/' + filename):
         print(missing_manifest_msg.format(filename),
               file=sys.stderr)
+        valid = False
+    return valid
 
 
-for cur, _, files in os.walk(components_package):
-    for f in files:
-
-        if f.endswith('js'):
-            # noinspection PyProtectedMember
-            check_file(components_lib._js_dist, f)
-        elif f.endswith('css'):
-            # noinspection PyProtectedMember
-            check_file(components_lib._css_dist, f)
-        elif not f.endswith('py'):
-            check_manifest(f)
+valid = True
+for resource in components_lib._js_dist + components_lib._css_dist:
+    filename = resource['relative_package_path']
+    if not (root / components_package / filename).is_file():
+        print(f'Missing runtime asset: {filename}', file=sys.stderr)
+        valid = False
+    valid = check_file(
+        components_lib._js_dist + components_lib._css_dist, filename
+    ) and valid
+sys.exit(0 if valid else 1)

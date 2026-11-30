@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 import monaco_dash_editor
-from app import create_app
+from .app import create_app
 
 
 @pytest.fixture(scope="module")
