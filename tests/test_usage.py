@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import threading
+from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -133,10 +134,12 @@ def test_hover_updates_staleness_language_and_model_isolation(page, server):
     trigger_hover(page)
     expect(visible_hover).to_have_count(0)
     with page.expect_response(lambda response: (
-        response.url.endswith("/_dash-update-component")
+        urlsplit(response.url).path.endswith("/_dash-update-component")
+        and response.request.method == "POST"
         and response.request.post_data_json.get("output") == "python-editor.hoverData"
     )) as refreshed:
         page.locator("#refresh-hover").click()
+    assert refreshed.value.status == 200
     refreshed.value.finished()
     # Let Dash commit the returned mapping before triggering a new hover.
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
