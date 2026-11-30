@@ -1,10 +1,38 @@
 """Helpers for building snapshot-bound Monaco hover descriptions."""
 
+import ast
 import io
 import keyword
+import symtable
 import token
 import tokenize
 from collections.abc import Mapping
+
+
+def _validate_source_and_descriptions(source, descriptions):
+    if not isinstance(source, str):
+        raise TypeError("source must be a string")
+    if not isinstance(descriptions, Mapping):
+        raise TypeError("descriptions must map Python identifiers to Markdown strings")
+    for name, description in descriptions.items():
+        if not isinstance(name, str) or not name.isidentifier() or keyword.iskeyword(name):
+            raise ValueError(f"Not a Python identifier: {name!r}")
+        if not isinstance(description, str):
+            raise TypeError(f"Description for {name!r} must be a string")
+    return source.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _python_range(lines, node):
+    start_line = lines[node.lineno - 1]
+    end_line = lines[node.end_lineno - 1]
+    start_prefix = start_line.encode("utf-8")[:node.col_offset].decode("utf-8")
+    end_prefix = end_line.encode("utf-8")[:node.end_col_offset].decode("utf-8")
+    return {
+        "startLineNumber": node.lineno,
+        "startColumn": len(start_prefix.encode("utf-16-le")) // 2 + 1,
+        "endLineNumber": node.end_lineno,
+        "endColumn": len(end_prefix.encode("utf-16-le")) // 2 + 1,
+    }
 
 
 def build_python_hover_data(source: str, descriptions: Mapping[str, str]) -> dict:
@@ -17,18 +45,9 @@ def build_python_hover_data(source: str, descriptions: Mapping[str, str]) -> dic
     Raises TypeError or ValueError for invalid arguments, and ValueError when
     tokenization fails. No partial mapping is returned for malformed tokens.
     """
-    if not isinstance(source, str):
-        raise TypeError("source must be a string")
-    if not isinstance(descriptions, Mapping):
-        raise TypeError("descriptions must map Python identifiers to Markdown strings")
-    for name, description in descriptions.items():
-        if not isinstance(name, str) or not name.isidentifier() or keyword.iskeyword(name):
-            raise ValueError(f"Not a Python identifier: {name!r}")
-        if not isinstance(description, str):
-            raise TypeError(f"Description for {name!r} must be a string")
+    lexical_source = _validate_source_and_descriptions(source, descriptions)
 
     # Normalize line endings for tokenize without changing Monaco line/column positions.
-    lexical_source = source.replace("\r\n", "\n").replace("\r", "\n")
     lines = lexical_source.split("\n")
     items = []
     string_depth = 0
@@ -66,6 +85,125 @@ def build_python_hover_data(source: str, descriptions: Mapping[str, str]) -> dic
     except (tokenize.TokenError, IndentationError, SyntaxError) as error:
         raise ValueError(f"Cannot tokenize Python: {error}") from error
 
+    return {"source": source, "items": items}
+
+
+def build_python_import_hover_data(source: str, descriptions: Mapping[str, str]) -> dict:
+    """Resolve top-level ``from ... import Name [as Alias]`` references.
+
+    Catalog keys refer to the imported name, while hover ranges point to its
+    local name at load references. Module-level imports are resolved in module,
+    function and class scopes unless that scope shadows the name. This is a
+    limited static lookup: it does not follow re-exports, dynamic imports,
+    ``import package`` attributes, or control-flow-dependent rebinding.
+    """
+    lexical_source = _validate_source_and_descriptions(source, descriptions)
+    try:
+        tree = ast.parse(lexical_source)
+        module_symbols = symtable.symtable(lexical_source, "<string>", "exec")
+    except (SyntaxError, ValueError) as error:
+        raise ValueError(f"Cannot parse Python for import resolution: {error}") from error
+
+    bindings = {}
+    ambiguous = set()
+    for statement in tree.body:
+        if not isinstance(statement, ast.ImportFrom):
+            continue
+        for alias in statement.names:
+            if alias.name not in descriptions:
+                continue
+            local_name = alias.asname or alias.name
+            previous = bindings.get(local_name)
+            if previous is not None and previous != alias.name:
+                ambiguous.add(local_name)
+            else:
+                bindings[local_name] = alias.name
+    for name in ambiguous:
+        bindings.pop(name, None)
+
+    lines = lexical_source.split("\n")
+    items = []
+
+    class ReferenceVisitor(ast.NodeVisitor):
+        def __init__(self):
+            self.scope = module_symbols
+
+        def visit_FunctionDef(self, node):
+            parent = self.scope
+            for expression in (*node.decorator_list, *node.args.defaults,
+                               *(value for value in node.args.kw_defaults if value is not None),
+                               *(arg.annotation for arg in (
+                                   *node.args.posonlyargs, *node.args.args,
+                                   *node.args.kwonlyargs,
+                               ) if arg.annotation), node.returns):
+                if expression is not None:
+                    self.visit(expression)
+            child = next((
+                candidate for candidate in parent.get_children()
+                if candidate.get_name() == node.name
+                and candidate.get_lineno() == node.lineno
+                and candidate.get_type() == "function"
+            ), None)
+            if child is not None:
+                self.scope = child
+                for statement in node.body:
+                    self.visit(statement)
+                self.scope = parent
+
+        visit_AsyncFunctionDef = visit_FunctionDef
+
+        def visit_ClassDef(self, node):
+            parent = self.scope
+            for expression in (*node.decorator_list, *node.bases,
+                               *(keyword.value for keyword in node.keywords)):
+                self.visit(expression)
+            child = next((
+                candidate for candidate in parent.get_children()
+                if candidate.get_name() == node.name
+                and candidate.get_lineno() == node.lineno
+                and candidate.get_type() == "class"
+            ), None)
+            if child is not None:
+                self.scope = child
+                for statement in node.body:
+                    self.visit(statement)
+                self.scope = parent
+
+        def visit_Lambda(self, node):
+            for default in (*node.args.defaults,
+                            *(value for value in node.args.kw_defaults if value is not None)):
+                self.visit(default)
+
+        def visit_ListComp(self, node):
+            return
+
+        visit_SetComp = visit_ListComp
+        visit_DictComp = visit_ListComp
+        visit_GeneratorExp = visit_ListComp
+
+        def visit_Name(self, node):
+            if not isinstance(node.ctx, ast.Load) or node.id not in bindings:
+                return
+            try:
+                symbol = self.scope.lookup(node.id)
+            except KeyError:
+                return
+            if self.scope is module_symbols:
+                is_import_binding = symbol.is_imported() and not symbol.is_assigned()
+            else:
+                is_import_binding = symbol.is_global()
+            if not is_import_binding:
+                return
+            imported_name = bindings[node.id]
+            items.append({
+                "range": _python_range(lines, node),
+                "markdown": descriptions[imported_name],
+            })
+
+    ReferenceVisitor().visit(tree)
+    items.sort(key=lambda item: (
+        item["range"]["startLineNumber"], item["range"]["startColumn"]
+    ))
     return {"source": source, "items": items}
 
 

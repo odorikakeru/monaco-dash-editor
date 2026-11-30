@@ -1,6 +1,10 @@
 import pytest
 
-from monaco_dash_editor import build_python_completion_data, build_python_hover_data
+from monaco_dash_editor import (
+    build_python_completion_data,
+    build_python_hover_data,
+    build_python_import_hover_data,
+)
 
 
 def test_identifier_occurrences_skip_strings_comments_and_substrings():
@@ -97,3 +101,71 @@ def test_python_completion_catalog_reuses_descriptions_and_kind():
         build_python_completion_data(catalog, kind="Unknown")
     with pytest.raises(TypeError, match="kind"):
         build_python_completion_data(catalog, kind=[])
+
+
+def test_import_hover_resolves_aliases_and_respects_scope_shadowing():
+    source = '''from package import RangeParameter as RP
+value = "😀"; RP(1)  # RP
+def imported():
+    return RP(2)
+def parameter_shadow(RP):
+    return RP(3)
+def local_shadow():
+    RP = object()
+    return RP()
+class ClassShadow:
+    RP = object()
+    value = RP()
+    def method(self):
+        return RP(4)
+def fstring():
+    return f"{RP(5)}"
+'''
+    data = build_python_import_hover_data(
+        source, {"RangeParameter": "Ranged parameters"}
+    )
+    ranges = [item["range"] for item in data["items"]]
+    assert [item["startLineNumber"] for item in ranges] == [2, 4, 14, 16]
+    for item in data["items"]:
+        location = item["range"]
+        line = source.splitlines()[location["startLineNumber"] - 1]
+        start = next(
+            index for index in range(len(line) + 1)
+            if len(line[:index].encode("utf-16-le")) // 2 == location["startColumn"] - 1
+        )
+        end = next(
+            index for index in range(len(line) + 1)
+            if len(line[:index].encode("utf-16-le")) // 2 == location["endColumn"] - 1
+        )
+        assert line[start:end] == "RP"
+        assert item["markdown"] == "Ranged parameters"
+    assert ranges[0]["startColumn"] == 15
+
+
+def test_import_hover_skips_ambiguous_bindings_and_requires_complete_python():
+    source = """from first import RangeParameter as RP
+from second import OtherParameter as RP
+RP()
+"""
+    data = build_python_import_hover_data(
+        source,
+        {"RangeParameter": "first", "OtherParameter": "second"},
+    )
+    assert data == {"source": source, "items": []}
+    with pytest.raises(ValueError, match="Cannot parse Python"):
+        build_python_import_hover_data("from package import (", {"RangeParameter": "desc"})
+
+
+def test_import_hover_supports_unaliased_names_but_skips_rebound_module_names():
+    source = """from package import RangeParameter
+RangeParameter()
+"""
+    data = build_python_import_hover_data(source, {"RangeParameter": "description"})
+    assert len(data["items"]) == 1
+    assert data["items"][0]["range"]["startLineNumber"] == 2
+
+    rebound_source = source + "RangeParameter = object()\nRangeParameter()\n"
+    rebound = build_python_import_hover_data(
+        rebound_source, {"RangeParameter": "description"}
+    )
+    assert rebound["items"] == []

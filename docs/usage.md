@@ -220,9 +220,36 @@ It handles CRLF/LF/CR line endings and converts positions to UTF-16 columns.
 
 This is **lexical matching**, not IntelliSense symbol resolution: assignments,
 definitions and attribute names with the same spelling also match; aliases,
-imports and local shadowing are not resolved. Use explicit `hoverData` ranges
-when the application has better semantic information. Tokenization follows the
-Python interpreter running the helper, not an independently chosen grammar.
+imports and local shadowing are not resolved. Tokenization follows the Python
+interpreter running the helper, not an independently chosen grammar.
+
+### Resolve direct imports and aliases
+
+For code that imports catalog symbols, use the AST-based helper to resolve
+top-level `from ... import ...` bindings and local aliases:
+
+```python
+from monaco_dash_editor import build_python_import_hover_data
+
+source = """from adams.parameters import RangeParameter as RP
+parameter = RP(1, 10)
+"""
+hover_data = build_python_import_hover_data(source, descriptions)
+```
+
+Hover ranges are generated for references that resolve to the imported symbol,
+including uses in functions and class methods. Function parameters and local
+assignments that shadow the import are excluded. F-string expressions are
+treated as Python expressions. As with the lexical helper, this is a local,
+static analysis feature; it does not import or execute the user's code.
+
+This first semantic step only recognizes unambiguous, top-level `from` imports
+whose imported names are present in the description catalog. It does not follow
+re-exports, dynamic or conditional imports, `import package` attribute chains,
+or control-flow-dependent rebinding; comprehensions are skipped. Invalid or
+incomplete Python raises `ValueError`. Use `build_python_hover_data` when
+lexical name matching is preferred, or provide explicit ranges when the
+application has richer semantic information.
 
 To refresh after edits:
 
