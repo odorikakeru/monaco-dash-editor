@@ -32,7 +32,12 @@ module.exports = (env, argv) => {
         filename = `${dashLibraryName}.${modeSuffix}.js`;
     }
 
-    const entry = overrides.entry || { main: './src/lib/index.js' };
+    const entry = overrides.entry || {
+        main: {
+            import: './src/lib/index.js',
+            library: {name: dashLibraryName, type: 'window'},
+        },
+    };
 
     const devtool = overrides.devtool || 'source-map';
 
@@ -51,8 +56,6 @@ module.exports = (env, argv) => {
             chunkFilename: 'monaco-[name].[contenthash:12].js',
             assetModuleFilename: 'monaco-[name].[contenthash:12][ext]',
             filename,
-            library: dashLibraryName,
-            libraryTarget: 'window',
             publicPath: 'auto',
             clean: overrides.entry ? false : {keep: /\.(py|json)$/},
         },
