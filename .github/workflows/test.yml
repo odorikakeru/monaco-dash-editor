@@ -1,0 +1,54 @@
+name: Test distribution
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  distribution:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - react: "18.3.1"
+            artifact: wheel
+            dmc: "0"
+          - react: "19.2.4"
+            artifact: sdist
+            dmc: "1"
+    env:
+      REACT_VERSION: ${{ matrix.react }}
+      MDE_DMC: ${{ matrix.dmc }}
+      MDE_EXPECT_INSTALLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r requirements.txt -r tests/requirements.txt
+      - run: npm run build
+      - run: npm test
+      - run: python -m build
+      - name: Install wheel
+        if: matrix.artifact == 'wheel'
+        run: python -m pip install dist/*.whl
+      - name: Rebuild and install sdist
+        if: matrix.artifact == 'sdist'
+        run: |
+          python -m pip wheel --no-deps dist/*.tar.gz --wheel-dir "$RUNNER_TEMP/rebuilt"
+          python -m pip install "$RUNNER_TEMP"/rebuilt/*.whl
+          python -m pip install 'dash-mantine-components>=3,<4'
+      - run: python -m playwright install --with-deps chromium
+      - name: Test installed distribution
+        working-directory: ${{ runner.temp }}
+        run: python -m pytest "$GITHUB_WORKSPACE/tests"

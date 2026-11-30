@@ -2,4 +2,6 @@
 # Switch into a virtual environment
 # pip install -r requirements.txt
 
-dash[dev,testing]>=1.15.0
+dash[dev,testing]>=4.5,<5
+playwright>=1.56,<2
+build>=1.2

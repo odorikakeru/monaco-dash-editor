@@ -1,6 +1,6 @@
 const path = require('path');
 const webpack = require('webpack');
-const WebpackDashDynamicImport = require('@plotly/webpack-dash-dynamic-import');
+const TerserPlugin = require('terser-webpack-plugin');
 const packagejson = require('./package.json');
 
 const dashLibraryName = packagejson.name.replace(/-/g, '_');
@@ -47,11 +47,14 @@ module.exports = (env, argv) => {
         mode,
         entry,
         output: {
-            path: path.resolve(__dirname, dashLibraryName),
-            chunkFilename: '[name].js',
+            path: (overrides.output || {}).path || path.resolve(__dirname, dashLibraryName),
+            chunkFilename: 'monaco-[name].[contenthash:12].js',
+            assetModuleFilename: 'monaco-[name].[contenthash:12][ext]',
             filename,
             library: dashLibraryName,
             libraryTarget: 'window',
+            publicPath: 'auto',
+            clean: overrides.entry ? false : {keep: /\.(py|json)$/},
         },
         devtool,
         devServer: {
@@ -80,34 +83,44 @@ module.exports = (env, argv) => {
                         },
                     ],
                 },
+                {
+                    test: /\.(ttf|woff2?)$/,
+                    type: 'asset/resource',
+                },
+                {
+                    // MonacoEnvironment supplies every worker; do not emit
+                    // duplicate bundles for Monaco's unused auto-worker path.
+                    test: /[\\/]monaco-editor[\\/].*[\\/](workerManager|editorWorkerService)\.js$/,
+                    parser: {worker: false, url: false},
+                },
             ],
         },
         optimization: {
-            splitChunks: {
-                name: '[name].js',
-                cacheGroups: {
-                    async: {
-                        chunks: 'async',
-                        minSize: 0,
-                        name(module, chunks, cacheGroupKey) {
-                            return `${cacheGroupKey}-${chunks[0].name}`;
-                        }
-                    },
-                    shared: {
-                        chunks: 'all',
-                        minSize: 0,
-                        minChunks: 2,
-                        name: 'monaco_dash_editor-shared'
-                    }
-                }
-            }
+            minimizer: [new TerserPlugin({parallel: false})],
+            splitChunks: false,
         },
         plugins: [
-            new WebpackDashDynamicImport(),
-            new webpack.SourceMapDevToolPlugin({
-                filename: '[file].map',
-                exclude: ['async-plotlyjs']
-            })
+            {
+                apply(compiler) {
+                    compiler.hooks.thisCompilation.tap('RuntimeAssets', (compilation) => {
+                        compilation.hooks.processAssets.tap(
+                            {
+                                name: 'RuntimeAssets',
+                                stage: webpack.Compilation.PROCESS_ASSETS_STAGE_REPORT,
+                            },
+                            () => {
+                                const files = Object.keys(compilation.assets).filter(
+                                    (file) => !file.endsWith('.LICENSE.txt')
+                                ).sort();
+                                compilation.emitAsset(
+                                    'runtime-assets.json',
+                                    new webpack.sources.RawSource(JSON.stringify(files, null, 2))
+                                );
+                            }
+                        );
+                    });
+                },
+            },
         ]
     }
 };
