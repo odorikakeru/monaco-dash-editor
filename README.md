@@ -4,6 +4,9 @@ monaco_dash_editor is a Dash component library.
 
 Monaco Editor for Dash
 
+For offline deployment, compatibility, custom hovers, completions, and
+navigation, see the [usage guide](./docs/usage.md).
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md)

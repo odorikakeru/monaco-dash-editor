@@ -128,8 +128,11 @@ language. No server request is made when the pointer moves.
 The same descriptions can also populate Monaco's local suggestion list:
 
 ```python
-from monaco_dash_editor import build_python_completion_data
+from monaco_dash_editor import build_python_completion_data, build_python_hover_data
 
+descriptions = {
+    "RangeParameter": "Handles ranged parameters with a min and max.",
+}
 completion_data = build_python_completion_data(
     descriptions,
     kind="Class",  # Monaco kind; use "Enum" for enum names, for example.
@@ -197,7 +200,7 @@ be disabled. A stale snapshot or invalid range reports `invalid_navigation`
 instead of navigating to the wrong text. Increment `id` for each command;
 reusing an id intentionally does not repeat it.
 
-### Find Python identifier occurrences
+## Find Python identifier occurrences
 
 Use the optional standard-library helper to generate ranges from a symbol catalog:
 
@@ -236,5 +239,4 @@ that exception, report it in their own validation UI and return `None` to clear
 hovers while the document is incomplete. Tokenization is not full syntax
 validation and does not execute the script.
 
-Jump-to/highlight commands, Python language-server integration and semantic
-symbol lookup are not included.
+Python language-server integration and semantic symbol lookup are not included.
