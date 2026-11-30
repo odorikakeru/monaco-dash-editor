@@ -82,6 +82,10 @@ test('completion catalogs are validated and isolated to their editor model', () 
     };
     assert.equal(validateCompletionData(completions), completions);
     assert.equal(validateCompletionData(null), null);
+    assert.throws(
+        () => validateCompletionData({items: [{label: 'Broken', kind: 'Invalid'}]}),
+        /completionData/
+    );
     for (const invalid of [
         {},
         {items: [null]},

@@ -63,7 +63,9 @@ export function validateCompletionData(data) {
             (item.detail != null && typeof item.detail !== 'string') ||
             (item.documentation != null && typeof item.documentation !== 'string') ||
             (item.kind != null && !kinds.has(item.kind))) {
-            throw new Error('Each completion item requires a label and valid optional text fields');
+            throw new Error(
+                'completionData items require a label and valid optional text fields'
+            );
         }
         if (names.has(item.label)) {
             throw new Error(`Duplicate completion label: ${item.label}`);
