@@ -272,6 +272,173 @@ def build_python_import_hover_data(source: str, descriptions: Mapping[str, str])
     return {"source": source, "items": items}
 
 
+def build_python_definition_hover_data(source: str, descriptions: Mapping[str, str]) -> dict:
+    """Resolve references to unambiguous top-level class/function definitions.
+
+    Definition names must be present in ``descriptions``. References in nested
+    functions and classes are included unless their scope shadows the name.
+    This does not resolve nested definitions, assignments, or attribute names.
+    """
+    lexical_source = _validate_source_and_descriptions(source, descriptions)
+    try:
+        tree = ast.parse(lexical_source)
+        module_symbols = symtable.symtable(lexical_source, "<string>", "exec")
+    except (SyntaxError, ValueError) as error:
+        raise ValueError(f"Cannot parse Python for definition lookup: {error}") from error
+
+    definitions = {}
+    for statement in tree.body:
+        if isinstance(statement, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if statement.name in descriptions:
+                definitions.setdefault(statement.name, []).append(statement)
+
+    class ModuleWrites(ast.NodeVisitor):
+        def __init__(self):
+            self.names = set()
+
+        def visit_FunctionDef(self, node):
+            return
+
+        visit_AsyncFunctionDef = visit_FunctionDef
+        visit_ClassDef = visit_FunctionDef
+
+        def visit_Name(self, node):
+            if isinstance(node.ctx, (ast.Store, ast.Del)):
+                self.names.add(node.id)
+
+    writes = ModuleWrites()
+    for statement in tree.body:
+        writes.visit(statement)
+
+    resolved = set()
+    definition_nodes = {}
+    for name, nodes in definitions.items():
+        if len(nodes) != 1 or name in writes.names:
+            continue
+        try:
+            symbol = module_symbols.lookup(name)
+        except KeyError:
+            continue
+        if symbol.is_local() and symbol.is_assigned() and not symbol.is_imported():
+            resolved.add(name)
+            definition_nodes[name] = nodes[0]
+
+    lines = lexical_source.split("\n")
+    items = []
+    for name, node in definition_nodes.items():
+        line = lines[node.lineno - 1]
+        stripped = line.lstrip()
+        prefix = (
+            "async def " if isinstance(node, ast.AsyncFunctionDef)
+            else "def " if isinstance(node, ast.FunctionDef)
+            else "class "
+        )
+        start = len(line) - len(stripped) + len(prefix)
+        before = line[:start]
+        through_name = line[:start + len(name)]
+        items.append({
+            "range": {
+                "startLineNumber": node.lineno,
+                "startColumn": len(before.encode("utf-16-le")) // 2 + 1,
+                "endLineNumber": node.lineno,
+                "endColumn": len(through_name.encode("utf-16-le")) // 2 + 1,
+            },
+            "markdown": descriptions[name],
+        })
+
+    class ReferenceVisitor(ast.NodeVisitor):
+        def __init__(self):
+            self.scope = module_symbols
+
+        def visit_FunctionDef(self, node):
+            parent = self.scope
+            for expression in (
+                *node.decorator_list,
+                *node.args.defaults,
+                *(value for value in node.args.kw_defaults if value is not None),
+                *(arg.annotation for arg in (
+                    *node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs,
+                ) if arg.annotation),
+                node.returns,
+            ):
+                if expression is not None:
+                    self.visit(expression)
+            child = next((
+                candidate for candidate in parent.get_children()
+                if candidate.get_name() == node.name
+                and candidate.get_lineno() == node.lineno
+                and candidate.get_type() == "function"
+            ), None)
+            if child is None:
+                return
+            self.scope = child
+            for statement in node.body:
+                self.visit(statement)
+            self.scope = parent
+
+        visit_AsyncFunctionDef = visit_FunctionDef
+
+        def visit_ClassDef(self, node):
+            parent = self.scope
+            for expression in (*node.decorator_list, *node.bases,
+                               *(keyword.value for keyword in node.keywords)):
+                self.visit(expression)
+            child = next((
+                candidate for candidate in parent.get_children()
+                if candidate.get_name() == node.name
+                and candidate.get_lineno() == node.lineno
+                and candidate.get_type() == "class"
+            ), None)
+            if child is None:
+                return
+            self.scope = child
+            for statement in node.body:
+                self.visit(statement)
+            self.scope = parent
+
+        def visit_ListComp(self, node):
+            return
+
+        visit_SetComp = visit_ListComp
+        visit_DictComp = visit_ListComp
+        visit_GeneratorExp = visit_ListComp
+
+        def visit_Name(self, node):
+            if node.id not in resolved or not isinstance(node.ctx, ast.Load):
+                return
+            try:
+                symbol = self.scope.lookup(node.id)
+            except KeyError:
+                return
+            if self.scope is module_symbols:
+                matches_definition = symbol.is_local() and symbol.is_assigned()
+            else:
+                matches_definition = symbol.is_global()
+            if not matches_definition:
+                return
+            items.append({
+                "range": _python_range(lines, node),
+                "markdown": descriptions[node.id],
+            })
+
+    ReferenceVisitor().visit(tree)
+    items.sort(key=lambda item: (
+        item["range"]["startLineNumber"], item["range"]["startColumn"]
+    ))
+    return {"source": source, "items": items}
+
+
+def build_python_semantic_hover_data(source: str, descriptions: Mapping[str, str]) -> dict:
+    """Build hovers for imported symbols and top-level definitions in source."""
+    imported = build_python_import_hover_data(source, descriptions)
+    defined = build_python_definition_hover_data(source, descriptions)
+    items = imported["items"] + defined["items"]
+    items.sort(key=lambda item: (
+        item["range"]["startLineNumber"], item["range"]["startColumn"]
+    ))
+    return {"source": source, "items": items}
+
+
 _COMPLETION_KINDS = {
     "Text", "Method", "Function", "Constructor", "Field", "Variable", "Class",
     "Struct", "Interface", "Module", "Property", "Event", "Operator", "Unit",

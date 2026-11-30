@@ -303,6 +303,20 @@ rebinding; comprehensions are skipped. Invalid or incomplete Python raises
 preferred, or provide explicit ranges when the application has richer semantic
 information.
 
+To combine imported symbols with catalogued top-level classes and functions
+defined in the same source, use `build_python_semantic_hover_data`:
+
+```python
+from monaco_dash_editor import build_python_semantic_hover_data
+
+hover_data = build_python_semantic_hover_data(script, descriptions)
+```
+
+It includes declaration sites and references in module, function and class
+scopes, while excluding names shadowed by parameters or local assignments.
+Nested definitions, arbitrary assignments, and Python attribute/type inference
+are not resolved.
+
 To refresh after edits:
 
 ```python
@@ -318,4 +332,5 @@ that exception, report it in their own validation UI and return `None` to clear
 hovers while the document is incomplete. Tokenization is not full syntax
 validation and does not execute the script.
 
-Python language-server integration and semantic symbol lookup are not included.
+Python language-server integration and full-project semantic analysis are not
+included.

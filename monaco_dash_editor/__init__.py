@@ -5,9 +5,11 @@ from ._imports_ import *
 from ._imports_ import __all__
 from .hover import (
     build_python_completion_data,
+    build_python_definition_hover_data,
     build_python_hover_data,
     build_python_import_completion_data,
     build_python_import_hover_data,
+    build_python_semantic_hover_data,
 )
 
 _basepath = Path(__file__).parent
@@ -35,7 +37,9 @@ for _component in __all__:
 __all__ = [
     *__all__,
     "build_python_completion_data",
+    "build_python_definition_hover_data",
     "build_python_hover_data",
     "build_python_import_completion_data",
     "build_python_import_hover_data",
+    "build_python_semantic_hover_data",
 ]

@@ -2,9 +2,11 @@ import pytest
 
 from monaco_dash_editor import (
     build_python_completion_data,
+    build_python_definition_hover_data,
     build_python_hover_data,
     build_python_import_completion_data,
     build_python_import_hover_data,
+    build_python_semantic_hover_data,
 )
 
 
@@ -299,3 +301,57 @@ def imported():
 """
     data = build_python_import_hover_data(source, {"RangeParameter": "description"})
     assert [item["range"]["startLineNumber"] for item in data["items"]] == [8]
+
+
+def test_definition_hover_resolves_top_level_classes_and_functions_by_scope():
+    source = '''class RangeParameter:
+    pass
+def make_parameter():
+    return RangeParameter()
+def parameter_shadow(RangeParameter):
+    return RangeParameter()
+def local_shadow():
+    RangeParameter = object()
+    return RangeParameter()
+text = "RangeParameter"; RangeParameter()
+# RangeParameter
+'''
+    data = build_python_definition_hover_data(
+        source, {"RangeParameter": "Application class"}
+    )
+    assert [item["range"]["startLineNumber"] for item in data["items"]] == [1, 4, 10]
+    assert data["items"][0]["range"] == {
+        "startLineNumber": 1,
+        "startColumn": 7,
+        "endLineNumber": 1,
+        "endColumn": 21,
+    }
+    for item in data["items"]:
+        assert item["markdown"] == "Application class"
+
+
+def test_definition_hover_ignores_ambiguous_or_rebound_definitions():
+    duplicated = "class RangeParameter: pass\nclass RangeParameter: pass\nRangeParameter()\n"
+    assert build_python_definition_hover_data(
+        duplicated, {"RangeParameter": "description"}
+    )["items"] == []
+    rebound = "class RangeParameter: pass\nRangeParameter = object()\nRangeParameter()\n"
+    assert build_python_definition_hover_data(
+        rebound, {"RangeParameter": "description"}
+    )["items"] == []
+
+
+def test_semantic_hover_combines_import_and_definition_references():
+    source = """from package import ExternalParameter as EP
+class LocalParameter:
+    pass
+EP()
+LocalParameter()
+"""
+    data = build_python_semantic_hover_data(source, {
+        "ExternalParameter": "Imported parameter",
+        "LocalParameter": "Defined parameter",
+    })
+    assert [item["markdown"] for item in data["items"]] == [
+        "Defined parameter", "Imported parameter", "Defined parameter",
+    ]
