@@ -34,6 +34,8 @@ def create_app():
         html.Button("Switch language", id="switch-language"),
         html.Button("Server edit", id="server-edit"),
         html.Button("Bad mapping", id="bad-mapping"),
+        html.Button("Bad completions", id="bad-completion"),
+        html.Button("Restore completions", id="restore-completion"),
         html.Button("Navigate to symbol", id="navigate-to-symbol"),
         html.Button("Stale navigation", id="stale-navigation"),
         html.Div(id="panel", style={"display": "none"}, children=html.Div(
@@ -117,6 +119,19 @@ def create_app():
         if ctx.triggered_id == "bad-mapping":
             return {"source": source, "items": [{"range": {}, "markdown": "invalid"}]}
         return build_python_hover_data(source, CATALOG)
+
+    @app.callback(
+        Output("completion-editor", "completionData"),
+        Input("bad-completion", "n_clicks"),
+        Input("restore-completion", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def update_completions(_bad, _restore):
+        from dash import ctx
+
+        if ctx.triggered_id == "bad-completion":
+            return {"items": [{"label": "Broken", "kind": "Invalid"}]}
+        return build_python_completion_data(CATALOG)
 
     @app.callback(Output("python-editor", "language"), Input("switch-language", "n_clicks"),
                   prevent_initial_call=True)

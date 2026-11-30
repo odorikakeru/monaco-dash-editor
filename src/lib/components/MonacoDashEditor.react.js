@@ -190,6 +190,9 @@ const MonacoDashEditor = ({
             fail({code: 'invalid_completion_data', message: error.message});
             return undefined;
         }
+        if (published.current?.error?.code === 'invalid_completion_data') {
+            publish('ready');
+        }
         if (!data) {
             return undefined;
         }
@@ -200,7 +203,7 @@ const MonacoDashEditor = ({
             ),
         });
         return () => provider.dispose();
-    }, [ready, editorLanguage, completionData, fail]);
+    }, [ready, editorLanguage, completionData, fail, publish]);
 
     useEffect(() => {
         if (!ready || !instance.current || !navigation) {

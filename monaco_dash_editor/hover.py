@@ -85,6 +85,8 @@ def build_python_completion_data(
         "Value", "Constant", "Enum", "EnumMember", "Keyword", "Snippet", "Color",
         "File", "Reference", "Folder", "TypeParameter", "User", "Issue",
     }
+    if not isinstance(kind, str):
+        raise TypeError("kind must be a Monaco completion kind string")
     if kind not in completion_kinds:
         raise ValueError(f"Unknown Monaco completion kind: {kind!r}")
     items = []

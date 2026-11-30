@@ -95,3 +95,5 @@ def test_python_completion_catalog_reuses_descriptions_and_kind():
         build_python_completion_data(catalog, kind="")
     with pytest.raises(ValueError, match="Unknown"):
         build_python_completion_data(catalog, kind="Unknown")
+    with pytest.raises(TypeError, match="kind"):
+        build_python_completion_data(catalog, kind=[])

@@ -242,13 +242,24 @@ def test_invalid_hover_mapping_reports_and_recovers(page, server):
     expect(page.locator("#python-editor")).to_have_attribute("data-monaco-status", "error")
     expect(page.locator("#python-editor [role=alert]")).to_contain_text("hoverData")
     page.wait_for_function(
-        "JSON.parse(document.querySelector('#status-output').textContent).python.error.code === 'invalid_hover_data'"
+        """() => JSON.parse(document.querySelector('#status-output').textContent)
+            .python.error?.code === 'invalid_hover_data'"""
     )
     page.locator("#refresh-hover").click()
     expect(page.locator("#python-editor")).to_have_attribute("data-monaco-status", "ready")
     page.wait_for_function(
         "JSON.parse(document.querySelector('#status-output').textContent).python.error === null"
     )
+
+
+def test_invalid_completion_data_reports_and_recovers(page, server):
+    open_editors(page, server)
+    page.locator("#bad-completion").click()
+    expect(page.locator("#completion-editor")).to_have_attribute("data-monaco-status", "error")
+    expect(page.locator("#completion-editor [role=alert]")).to_contain_text("completionData")
+    page.locator("#restore-completion").click()
+    expect(page.locator("#completion-editor")).to_have_attribute("data-monaco-status", "ready")
+    expect(page.locator("#completion-editor [role=alert]")).to_have_count(0)
 
 
 @pytest.mark.parametrize("asset,editor", [("runtime", "python-editor"), ("json-worker", "json-editor")])
