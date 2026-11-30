@@ -1,14 +1,19 @@
 import json
+import os
 from pathlib import Path
 
 from dash import Dash, html
+import pytest
 
 import monaco_dash_editor
 from monaco_dash_editor import MonacoDashEditor
 
 
-def test_all_runtime_assets_are_packaged_registered_and_locally_served():
+@pytest.mark.parametrize("serve_locally", [True, False])
+def test_all_runtime_assets_are_packaged_registered_and_locally_served(serve_locally):
     base = Path(monaco_dash_editor.__file__).parent
+    if os.environ.get("MDE_EXPECT_INSTALLED") == "1":
+        assert not base.resolve().is_relative_to(Path(__file__).resolve().parents[1])
     assets = json.loads((base / "runtime-assets.json").read_text())
     assert assets
     assert {item["relative_package_path"] for item in monaco_dash_editor._js_dist} == set(assets)
@@ -19,7 +24,7 @@ def test_all_runtime_assets_are_packaged_registered_and_locally_served():
         assert any(name.startswith(f"monaco-{worker}-worker.") and name.endswith(".js") for name in assets)
     assert any(name.endswith(".ttf") for name in assets)
 
-    app = Dash(__name__, url_base_pathname="/prefix/", serve_locally=False)
+    app = Dash(__name__, url_base_pathname="/prefix/", serve_locally=serve_locally)
     app.layout = html.Div(MonacoDashEditor(id="editor"))
     client = app.server.test_client()
     index = client.get("/prefix/").get_data(as_text=True)

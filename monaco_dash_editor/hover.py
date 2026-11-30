@@ -41,7 +41,7 @@ def build_python_hover_data(source: str, descriptions: Mapping[str, str]) -> dic
                 string_depth += 1
             elif kind in ("FSTRING_END", "TSTRING_END"):
                 string_depth -= 1
-            elif item.type == token.ERRORTOKEN and not item.string.isspace():
+            elif item.type == token.ERRORTOKEN:
                 raise ValueError(
                     f"Cannot tokenize Python at line {item.start[0]}, "
                     f"column {item.start[1] + 1}: {item.string!r}"
