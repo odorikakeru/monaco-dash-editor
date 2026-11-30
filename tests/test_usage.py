@@ -75,6 +75,20 @@ def trigger_hover(page):
     }""")
 
 
+def focus_editor(page, editor_id):
+    page.evaluate("""id => {
+        const editor = monaco.editor.getEditors().find(
+            candidate => candidate.getDomNode().closest('[data-monaco-status]')?.id === id);
+        if (!editor) throw new Error('Editor not found: ' + id);
+        editor.focus();
+    }""", editor_id)
+    page.wait_for_function("""id => {
+        const editor = monaco.editor.getEditors().find(
+            candidate => candidate.getDomNode().closest('[data-monaco-status]')?.id === id);
+        return editor && editor.hasTextFocus();
+    }""", arg=editor_id)
+
+
 def test_offline_prefixed_workers_and_value_callbacks(page, server):
     open_editors(page, server)
     assert page.evaluate("React.version") == os.environ.get("REACT_VERSION", "18.3.1")
@@ -94,13 +108,12 @@ def test_offline_prefixed_workers_and_value_callbacks(page, server):
     page.wait_for_function(
         "() => monaco.editor.getModels().some(model => model.getValue() === 'RangeParameter(42)')"
     )
-    page.locator("#python-editor textarea").focus()
+    focus_editor(page, "python-editor")
     page.keyboard.press("ControlOrMeta+End")
     page.keyboard.type(" # edit")
     expect(page.locator("#value-output")).to_have_text("RangeParameter(42) # edit")
 
-    dictionary_editor = page.locator('[id=\'{"index":1,"type":"script"}\']')
-    dictionary_editor.locator("textarea").focus()
+    focus_editor(page, '{"index":1,"type":"script"}')
     page.keyboard.press("ControlOrMeta+End")
     page.keyboard.type(" dict")
     expect(page.locator("#dict-value-output")).to_contain_text(" dict")
@@ -108,15 +121,17 @@ def test_offline_prefixed_workers_and_value_callbacks(page, server):
 
 def test_hover_updates_staleness_language_and_model_isolation(page, server):
     open_editors(page, server)
+    visible_hover = page.locator("#python-editor .monaco-hover:visible")
     trigger_hover(page)
-    expect(page.locator("#python-editor .monaco-hover")).to_contain_text("Handles ranged parameters")
-    expect(page.locator("#python-editor .monaco-hover")).not_to_contain_text("SECOND EDITOR ONLY")
+    expect(visible_hover).to_contain_text("Handles ranged parameters")
+    expect(visible_hover).not_to_contain_text("SECOND EDITOR ONLY")
     page.keyboard.press("Escape")
-    page.locator("#python-editor textarea").focus()
+    focus_editor(page, "python-editor")
     page.keyboard.press("ControlOrMeta+End")
     page.keyboard.type(" edit")
+    expect(page.locator("#value-output")).to_contain_text(" edit")
     trigger_hover(page)
-    expect(page.locator("#python-editor .monaco-hover")).not_to_be_visible()
+    expect(visible_hover).to_have_count(0)
     with page.expect_response(lambda response: (
         response.url.endswith("/_dash-update-component")
         and response.request.post_data_json.get("output") == "python-editor.hoverData"
@@ -126,12 +141,12 @@ def test_hover_updates_staleness_language_and_model_isolation(page, server):
     # Let Dash commit the returned mapping before triggering a new hover.
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     trigger_hover(page)
-    expect(page.locator("#python-editor .monaco-hover")).to_contain_text("Handles ranged parameters")
+    expect(visible_hover).to_contain_text("Handles ranged parameters")
     page.locator("#switch-language").click()
     page.wait_for_function("""() => monaco.editor.getModels().some(
         model => model.getLanguageId() === 'plaintext')""")
     trigger_hover(page)
-    expect(page.locator("#python-editor .monaco-hover")).to_contain_text("Handles ranged parameters")
+    expect(visible_hover).to_contain_text("Handles ranged parameters")
 
 
 def test_hidden_panel_and_repeated_unmount_release_models_and_providers(page, server):
