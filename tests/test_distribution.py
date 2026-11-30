@@ -15,6 +15,9 @@ def test_all_runtime_assets_are_packaged_registered_and_locally_served(serve_loc
     if os.environ.get("MDE_EXPECT_INSTALLED") == "1":
         assert not base.resolve().is_relative_to(Path(__file__).resolve().parents[1])
     assets = json.loads((base / "runtime-assets.json").read_text())
+    generated_component = (base / "MonacoDashEditor.py").read_text()
+    assert "completionData" in generated_component
+    assert "navigation" in generated_component
     assert assets
     assert {item["relative_package_path"] for item in monaco_dash_editor._js_dist} == set(assets)
     assert all("external_url" not in item for item in monaco_dash_editor._js_dist)

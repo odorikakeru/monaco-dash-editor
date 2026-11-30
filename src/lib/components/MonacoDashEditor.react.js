@@ -1,7 +1,13 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import PropTypes from 'prop-types';
 import {subscribeRuntimeErrors} from '../runtime';
-import {hoverAt, validateHoverData} from '../hover.mjs';
+import {
+    completionItemsAt,
+    hoverAt,
+    validateCompletionData,
+    validateHoverData,
+    validateRange,
+} from '../hover.mjs';
 
 const EMPTY_OPTIONS = {};
 
@@ -20,6 +26,8 @@ const MonacoDashEditor = ({
     className = '',
     style = EMPTY_OPTIONS,
     hoverData,
+    completionData,
+    navigation,
 }) => {
     const editorValue = value || '';
     const editorLanguage = language || 'javascript';
@@ -32,6 +40,8 @@ const MonacoDashEditor = ({
         theme: editorTheme, readOnly, options,
     };
     const published = useRef(null);
+    const lastNavigationId = useRef(null);
+    const navigationDecorations = useRef([]);
     const [state, setState] = useState({status: 'loading', error: null});
     const [ready, setReady] = useState(false);
 
@@ -104,6 +114,7 @@ const MonacoDashEditor = ({
             subscription?.dispose();
             editor?.dispose();
             model?.dispose();
+            navigationDecorations.current = [];
             instance.current = null;
         };
     }, [fail, publish]);
@@ -167,6 +178,79 @@ const MonacoDashEditor = ({
         });
         return () => provider.dispose();
     }, [ready, editorLanguage, hoverData, fail, publish]);
+
+    useEffect(() => {
+        if (!ready || !instance.current) {
+            return undefined;
+        }
+        let data;
+        try {
+            data = validateCompletionData(completionData);
+        } catch (error) {
+            fail({code: 'invalid_completion_data', message: error.message});
+            return undefined;
+        }
+        if (!data) {
+            return undefined;
+        }
+        const {monaco, model} = instance.current;
+        const provider = monaco.languages.registerCompletionItemProvider(editorLanguage, {
+            provideCompletionItems: (candidate, position) => completionItemsAt(
+                data, candidate, model, position, monaco
+            ),
+        });
+        return () => provider.dispose();
+    }, [ready, editorLanguage, completionData, fail]);
+
+    useEffect(() => {
+        if (!ready || !instance.current || !navigation) {
+            return;
+        }
+        const {monaco, editor, model} = instance.current;
+        try {
+            if ((typeof navigation.id !== 'string' && !Number.isFinite(navigation.id)) ||
+                typeof navigation.source !== 'string') {
+                throw new Error('navigation requires a string or numeric id and source snapshot');
+            }
+            if (navigation.id === lastNavigationId.current) {
+                return;
+            }
+            validateRange(navigation.source, navigation.range);
+            if (navigation.source !== model.getValue()) {
+                throw new Error('navigation source does not match the current editor value');
+            }
+            const reveal = navigation.reveal || 'center';
+            const revealActions = {
+                center: () => editor.revealRangeInCenter(navigation.range),
+                top: () => editor.revealRangeAtTop(navigation.range),
+                nearest: () => editor.revealRange(navigation.range),
+            };
+            if (!revealActions[reveal]) {
+                throw new Error('navigation reveal must be center, top, or nearest');
+            }
+            revealActions[reveal]();
+            editor.setSelection(navigation.range);
+            navigationDecorations.current = editor.deltaDecorations(
+                navigationDecorations.current,
+                navigation.highlight === false ? [] : [{
+                    range: navigation.range,
+                    options: {
+                        className: 'mde-navigation-highlight',
+                        stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+                    },
+                }]
+            );
+            if (navigation.focus !== false) {
+                editor.focus();
+            }
+            lastNavigationId.current = navigation.id;
+            if (published.current?.error?.code === 'invalid_navigation') {
+                publish('ready');
+            }
+        } catch (error) {
+            fail({code: 'invalid_navigation', message: error.message});
+        }
+    }, [ready, navigation, value, fail, publish]);
 
     return (
         <div
@@ -285,6 +369,39 @@ MonacoDashEditor.propTypes = {
             }).isRequired,
             markdown: PropTypes.string.isRequired,
         })).isRequired,
+    }),
+
+    /**
+     * Serializable symbol catalog for local completions. Monaco filters
+     * suggestions against the current word; this does not resolve scope,
+     * imports, comments, strings, or semantic language context.
+     */
+    completionData: PropTypes.shape({
+        items: PropTypes.arrayOf(PropTypes.shape({
+            label: PropTypes.string.isRequired,
+            insertText: PropTypes.string,
+            detail: PropTypes.string,
+            documentation: PropTypes.string,
+            kind: PropTypes.string,
+        })).isRequired,
+    }),
+
+    /**
+     * One-shot source-bound navigation command. Increment id for each command.
+     * The range uses 1-based UTF-16 columns and an exclusive end.
+     */
+    navigation: PropTypes.shape({
+        id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+        source: PropTypes.string.isRequired,
+        range: PropTypes.shape({
+            startLineNumber: PropTypes.number.isRequired,
+            startColumn: PropTypes.number.isRequired,
+            endLineNumber: PropTypes.number.isRequired,
+            endColumn: PropTypes.number.isRequired,
+        }).isRequired,
+        reveal: PropTypes.oneOf(['center', 'top', 'nearest']),
+        highlight: PropTypes.bool,
+        focus: PropTypes.bool,
     }),
 
     /**

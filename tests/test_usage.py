@@ -152,6 +152,53 @@ def test_hover_updates_staleness_language_and_model_isolation(page, server):
     expect(visible_hover).to_contain_text("Handles ranged parameters")
 
 
+def test_catalog_completions_are_local_and_insert_the_selected_symbol(page, server):
+    open_editors(page, server)
+    expect(page.locator("#completion-editor")).to_have_attribute("data-monaco-status", "ready")
+    focus_editor(page, "completion-editor")
+    page.evaluate("""() => {
+        const editor = monaco.editor.getEditors().find(
+            candidate => candidate.getDomNode().closest('#completion-editor'));
+        editor.setPosition({lineNumber: 1, column: 8});
+        editor.trigger('test', 'editor.action.triggerSuggest', {});
+    }""")
+    suggestion = page.locator(".suggest-widget .monaco-list-row").filter(
+        has_text="RangeParameter"
+    )
+    expect(suggestion).to_be_visible()
+    page.keyboard.press("Enter")
+    page.wait_for_function("""() => {
+        const editor = monaco.editor.getEditors().find(
+            candidate => candidate.getDomNode().closest('#completion-editor'));
+        return editor.getValue() === 'RangeParameter';
+    }""")
+
+
+def test_navigation_reveals_selects_highlights_and_rejects_stale_sources(page, server):
+    open_editors(page, server)
+    expect(page.locator("#navigation-editor")).to_have_attribute("data-monaco-status", "ready")
+    with page.expect_response(lambda response: (
+        urlsplit(response.url).path.endswith("/_dash-update-component")
+        and response.request.method == "POST"
+    )) as command:
+        page.locator("#navigate-to-symbol").click()
+    assert command.value.status == 200
+    page.wait_for_function("""() => {
+        const editor = monaco.editor.getEditors().find(
+            candidate => candidate.getDomNode().closest('#navigation-editor'));
+        return editor.getModel().getValueInRange(editor.getSelection()) === 'RangeParameter';
+    }""")
+    expect(page.locator("#navigation-editor .mde-navigation-highlight")).to_be_visible()
+
+    page.locator("#stale-navigation").click()
+    expect(page.locator("#navigation-editor")).to_have_attribute("data-monaco-status", "error")
+    expect(page.locator("#navigation-editor [role=alert]")).to_contain_text(
+        "does not match the current editor value"
+    )
+    page.locator("#navigate-to-symbol").click()
+    expect(page.locator("#navigation-editor")).to_have_attribute("data-monaco-status", "ready")
+
+
 def test_hidden_panel_and_repeated_unmount_release_models_and_providers(page, server):
     open_editors(page, server)
     expect(page.locator("#dynamic-editor")).to_have_attribute("data-monaco-status", "ready")

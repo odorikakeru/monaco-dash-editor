@@ -3,7 +3,7 @@ from pathlib import Path
 
 from ._imports_ import *
 from ._imports_ import __all__
-from .hover import build_python_hover_data
+from .hover import build_python_completion_data, build_python_hover_data
 
 _basepath = Path(__file__).parent
 with (_basepath / "package-info.json").open() as _file:
@@ -27,4 +27,4 @@ for _component in __all__:
     setattr(globals()[_component], "_js_dist", _js_dist)
     setattr(globals()[_component], "_css_dist", _css_dist)
 
-__all__ = [*__all__, "build_python_hover_data"]
+__all__ = [*__all__, "build_python_completion_data", "build_python_hover_data"]

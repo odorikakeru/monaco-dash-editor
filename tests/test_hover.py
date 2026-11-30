@@ -1,6 +1,6 @@
 import pytest
 
-from monaco_dash_editor import build_python_hover_data
+from monaco_dash_editor import build_python_completion_data, build_python_hover_data
 
 
 def test_identifier_occurrences_skip_strings_comments_and_substrings():
@@ -68,3 +68,30 @@ def test_empty_and_overlapping_names_are_independent():
         "Range RangeParameter Range", {"Range": "short", "RangeParameter": "long"}
     )
     assert [item["markdown"] for item in data["items"]] == ["short", "long", "short"]
+
+
+def test_python_completion_catalog_reuses_descriptions_and_kind():
+    catalog = {"RangeParameter": "Ranged parameters", "Mode": "A mode enum"}
+    assert build_python_completion_data(catalog) == {
+        "items": [
+            {
+                "label": "RangeParameter",
+                "insertText": "RangeParameter",
+                "kind": "Class",
+                "detail": "Application class",
+                "documentation": "Ranged parameters",
+            },
+            {
+                "label": "Mode",
+                "insertText": "Mode",
+                "kind": "Class",
+                "detail": "Application class",
+                "documentation": "A mode enum",
+            },
+        ]
+    }
+    assert build_python_completion_data(catalog, kind="Enum")["items"][1]["kind"] == "Enum"
+    with pytest.raises(ValueError, match="kind"):
+        build_python_completion_data(catalog, kind="")
+    with pytest.raises(ValueError, match="Unknown"):
+        build_python_completion_data(catalog, kind="Unknown")

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {hoverAt, validateHoverData} from '../src/lib/hover.mjs';
+import {
+    completionItemsAt,
+    hoverAt,
+    validateCompletionData,
+    validateHoverData,
+    validateRange,
+} from '../src/lib/hover.mjs';
 
 const source = '😀 RangeParameter\nnext';
 const range = {startLineNumber: 1, startColumn: 4, endLineNumber: 1, endColumn: 18};
@@ -50,4 +56,65 @@ test('invalid ranges and malformed mappings fail explicitly', () => {
         assert.throws(() => validateHoverData(invalid), /hoverData/);
     }
     assert.equal(validateHoverData(null), null);
+});
+
+test('navigation ranges reject stale, empty and out-of-bounds locations', () => {
+    assert.deepEqual(validateRange(source, range), range);
+    for (const invalid of [
+        null,
+        {...range, startLineNumber: 0},
+        {...range, startColumn: 0},
+        {...range, endLineNumber: 3},
+        {...range, endColumn: 99},
+        {...range, endColumn: range.startColumn},
+    ]) {
+        assert.throws(() => validateRange(source, invalid), /range/i);
+    }
+});
+
+test('completion catalogs are validated and isolated to their editor model', () => {
+    const completions = {
+        items: [
+            {label: 'RangeParameter', kind: 'Class', documentation: 'Range docs'},
+            {label: 'RangeEnum', insertText: 'RangeEnum.VALUE', kind: 'Enum'},
+            {label: 'Other', kind: 'Keyword'},
+        ],
+    };
+    assert.equal(validateCompletionData(completions), completions);
+    assert.equal(validateCompletionData(null), null);
+    for (const invalid of [
+        {},
+        {items: [null]},
+        {items: [{label: 'A', kind: 'NotAMonacoKind'}]},
+        {items: [{label: 'A'}, {label: 'A'}]},
+        {items: [{label: 'A', insertText: 42}]},
+    ]) {
+        assert.throws(() => validateCompletionData(invalid), /completion/i);
+    }
+    const model = {
+        getWordUntilPosition: () => ({word: 'RangeP', startColumn: 1, endColumn: 8}),
+    };
+    const monaco = {languages: {CompletionItemKind: {Class: 7, Enum: 12}}};
+    assert.deepEqual(
+        completionItemsAt(completions, model, {}, {lineNumber: 1, column: 8}, monaco),
+        {suggestions: []}
+    );
+    const result = completionItemsAt(
+        completions, model, model, {lineNumber: 1, column: 8}, monaco
+    );
+    assert.equal(result.suggestions.length, 1);
+    assert.deepEqual(result.suggestions[0], {
+        label: 'RangeParameter',
+        insertText: 'RangeParameter',
+        kind: 7,
+        detail: undefined,
+        documentation: {
+            value: 'Range docs',
+            isTrusted: false,
+            supportHtml: false,
+        },
+        range: {
+            startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 8,
+        },
+    });
 });

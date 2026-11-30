@@ -34,6 +34,27 @@ Keyword arguments:
     Additional CSS class for the container Allows custom styling of
     the editor container Defaults to an empty string.
 
+- completionData (dict; optional):
+    Serializable symbol catalog for local completions. Monaco filters
+    suggestions against the current word; this does not resolve scope,
+    imports, comments, strings, or semantic language context.
+
+    `completionData` is a dict with keys:
+
+    - items (list of dicts; required)
+
+        `items` is a list of dicts with keys:
+
+        - label (string; required)
+
+        - insertText (string; optional)
+
+        - detail (string; optional)
+
+        - documentation (string; optional)
+
+        - kind (string; optional)
+
 - error (dict; optional):
     Output: the latest failure, or None. Runtime failures remain until
     remount; invalid_hover_data clears when a valid mapping is
@@ -80,6 +101,35 @@ Keyword arguments:
     The programming language for syntax highlighting Supports various
     languages like 'javascript', 'python', 'json', etc. Defaults to
     'javascript'.
+
+- navigation (dict; optional):
+    One-shot source-bound navigation command. Increment id for each
+    command. The range uses 1-based UTF-16 columns and an exclusive
+    end.
+
+    `navigation` is a dict with keys:
+
+    - id (string | number; required)
+
+    - source (string; required)
+
+    - range (dict; required)
+
+        `range` is a dict with keys:
+
+        - startLineNumber (number; required)
+
+        - startColumn (number; required)
+
+        - endLineNumber (number; required)
+
+        - endColumn (number; required)
+
+    - reveal (a value equal to: 'center', 'top', 'nearest'; optional)
+
+    - highlight (boolean; optional)
+
+    - focus (boolean; optional)
 
 - options (dict; optional):
     Additional Monaco Editor configuration options Allows fine-tuning
@@ -131,6 +181,46 @@ Keyword arguments:
         }
     )
 
+    CompletionDataItems = TypedDict(
+        "CompletionDataItems",
+            {
+            "label": str,
+            "insertText": NotRequired[str],
+            "detail": NotRequired[str],
+            "documentation": NotRequired[str],
+            "kind": NotRequired[str]
+        }
+    )
+
+    CompletionData = TypedDict(
+        "CompletionData",
+            {
+            "items": typing.Sequence["CompletionDataItems"]
+        }
+    )
+
+    NavigationRange = TypedDict(
+        "NavigationRange",
+            {
+            "startLineNumber": NumberType,
+            "startColumn": NumberType,
+            "endLineNumber": NumberType,
+            "endColumn": NumberType
+        }
+    )
+
+    Navigation = TypedDict(
+        "Navigation",
+            {
+            "id": typing.Union[str, NumberType],
+            "source": str,
+            "range": "NavigationRange",
+            "reveal": NotRequired[Literal["center", "top", "nearest"]],
+            "highlight": NotRequired[bool],
+            "focus": NotRequired[bool]
+        }
+    )
+
     Error = TypedDict(
         "Error",
             {
@@ -152,13 +242,15 @@ Keyword arguments:
         className: typing.Optional[str] = None,
         style: typing.Optional[typing.Any] = None,
         hoverData: typing.Optional["HoverData"] = None,
+        completionData: typing.Optional["CompletionData"] = None,
+        navigation: typing.Optional["Navigation"] = None,
         status: typing.Optional[Literal["loading", "ready", "error"]] = None,
         error: typing.Optional["Error"] = None,
         **kwargs
     ):
-        self._prop_names = ['id', 'className', 'error', 'height', 'hoverData', 'language', 'options', 'readOnly', 'status', 'style', 'theme', 'value']
+        self._prop_names = ['id', 'className', 'completionData', 'error', 'height', 'hoverData', 'language', 'navigation', 'options', 'readOnly', 'status', 'style', 'theme', 'value']
         self._valid_wildcard_attributes =            []
-        self.available_properties = ['id', 'className', 'error', 'height', 'hoverData', 'language', 'options', 'readOnly', 'status', 'style', 'theme', 'value']
+        self.available_properties = ['id', 'className', 'completionData', 'error', 'height', 'hoverData', 'language', 'navigation', 'options', 'readOnly', 'status', 'style', 'theme', 'value']
         self.available_wildcard_properties =            []
         _explicit_args = kwargs.pop('_explicit_args')
         _locals = locals()

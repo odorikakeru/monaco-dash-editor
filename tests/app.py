@@ -3,11 +3,16 @@ import os
 
 from dash import Dash, Input, Output, State, html
 
-from monaco_dash_editor import MonacoDashEditor, build_python_hover_data
+from monaco_dash_editor import (
+    MonacoDashEditor,
+    build_python_completion_data,
+    build_python_hover_data,
+)
 
 SOURCE = 'text = "😀"; RangeParameter(1)\n# RangeParameter'
 CATALOG = {"RangeParameter": "**RangeParameter** — Handles ranged parameters with a min and max"}
 SECOND_ID = {"type": "script", "index": 1}
+SYMBOL_SOURCE = "first line\n    RangeParameter()\n"
 
 
 def create_app():
@@ -29,6 +34,8 @@ def create_app():
         html.Button("Switch language", id="switch-language"),
         html.Button("Server edit", id="server-edit"),
         html.Button("Bad mapping", id="bad-mapping"),
+        html.Button("Navigate to symbol", id="navigate-to-symbol"),
+        html.Button("Stale navigation", id="stale-navigation"),
         html.Div(id="panel", style={"display": "none"}, children=html.Div(
             id="dynamic", children=dynamic_editor(),
         )),
@@ -46,6 +53,20 @@ def create_app():
         ),
         MonacoDashEditor(
             id="js-editor", language="javascript", value="const = ;", height="130px",
+        ),
+        MonacoDashEditor(
+            id="completion-editor",
+            language="python",
+            value="RangePa",
+            height="130px",
+            completionData=build_python_completion_data(CATALOG),
+            options={"minimap": {"enabled": False}, "quickSuggestions": False},
+        ),
+        MonacoDashEditor(
+            id="navigation-editor",
+            language="python",
+            value=SYMBOL_SOURCE,
+            height="130px",
         ),
         html.Pre(id="status-output"),
         html.Pre(id="value-output"),
@@ -106,5 +127,33 @@ def create_app():
                   prevent_initial_call=True)
     def server_edit(_clicks):
         return "RangeParameter(42)"
+
+    @app.callback(
+        Output("navigation-editor", "navigation"),
+        Input("navigate-to-symbol", "n_clicks"),
+        Input("stale-navigation", "n_clicks"),
+        State("navigation-editor", "value"),
+        prevent_initial_call=True,
+    )
+    def navigate(_clicks, _stale_clicks, source):
+        from dash import ctx
+
+        offset = source.index("RangeParameter")
+        before = source[:offset]
+        line = before.count("\n") + 1
+        line_start = before.rfind("\n") + 1
+        start_column = len(before[line_start:].encode("utf-16-le")) // 2 + 1
+        end_column = start_column + len("RangeParameter")
+        return {
+            "id": _clicks if ctx.triggered_id == "navigate-to-symbol" else f"stale-{_stale_clicks}",
+            "source": source if ctx.triggered_id == "navigate-to-symbol" else source + "changed",
+            "range": {
+                "startLineNumber": line,
+                "startColumn": start_column,
+                "endLineNumber": line,
+                "endColumn": end_column,
+            },
+            "reveal": "center",
+        }
 
     return app

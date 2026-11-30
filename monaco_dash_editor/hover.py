@@ -67,3 +67,37 @@ def build_python_hover_data(source: str, descriptions: Mapping[str, str]) -> dic
         raise ValueError(f"Cannot tokenize Python: {error}") from error
 
     return {"source": source, "items": items}
+
+
+def build_python_completion_data(
+    descriptions: Mapping[str, str], *, kind: str = "Class"
+) -> dict:
+    """Build Monaco completion items from the same Python symbol catalog as hovers.
+
+    Suggestions insert exact catalog names. This is a lexical catalog, not
+    import, scope, comment, string, or semantic-context resolution.
+    """
+    if not isinstance(descriptions, Mapping):
+        raise TypeError("descriptions must map Python identifiers to Markdown strings")
+    completion_kinds = {
+        "Text", "Method", "Function", "Constructor", "Field", "Variable", "Class",
+        "Struct", "Interface", "Module", "Property", "Event", "Operator", "Unit",
+        "Value", "Constant", "Enum", "EnumMember", "Keyword", "Snippet", "Color",
+        "File", "Reference", "Folder", "TypeParameter", "User", "Issue",
+    }
+    if kind not in completion_kinds:
+        raise ValueError(f"Unknown Monaco completion kind: {kind!r}")
+    items = []
+    for name, description in descriptions.items():
+        if not isinstance(name, str) or not name.isidentifier() or keyword.iskeyword(name):
+            raise ValueError(f"Not a Python identifier: {name!r}")
+        if not isinstance(description, str):
+            raise TypeError(f"Description for {name!r} must be a string")
+        items.append({
+            "label": name,
+            "insertText": name,
+            "kind": kind,
+            "detail": f"Application {kind.lower()}",
+            "documentation": description,
+        })
+    return {"items": items}

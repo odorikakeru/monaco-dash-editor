@@ -76,7 +76,8 @@ shown inside the component.
 `ready` means the editor exists, not that every lazy language service has
 started. Later asset or worker failures change the status to `error`.
 Codes include `initialization_failed`, `asset_load_failed`, `worker_failed`
-and `invalid_hover_data`. Shared runtime failures are reported to all mounted
+`invalid_hover_data`, `invalid_completion_data` and `invalid_navigation`.
+Shared runtime failures are reported to all mounted
 editors because language workers and chunks are shared. Fix missing assets
 and reload the page to retry. An invalid hover mapping can be corrected
 without reloading. A missing *entry bundle* cannot report component props,
@@ -121,6 +122,80 @@ undoing back to the snapshot makes them valid again. Invalid mappings report
 `invalid_hover_data`; supplying a valid mapping or `None` clears that error.
 Hovers are isolated to the owning model even when multiple editors share a
 language. No server request is made when the pointer moves.
+
+## Catalog-backed completions
+
+The same descriptions can also populate Monaco's local suggestion list:
+
+```python
+from monaco_dash_editor import build_python_completion_data
+
+completion_data = build_python_completion_data(
+    descriptions,
+    kind="Class",  # Monaco kind; use "Enum" for enum names, for example.
+)
+
+editor = MonacoDashEditor(
+    id="script",
+    language="python",
+    value=script,
+    hoverData=build_python_hover_data(script, descriptions),
+    completionData=completion_data,
+)
+```
+
+Each completion item can instead be supplied directly:
+`{"label": "RangeParameter", "insertText": "RangeParameter", "kind": "Class",
+"detail": "ADAMS class", "documentation": "Description"}`. Only `label` is
+required. `kind` must be a Monaco completion kind. The browser replaces the
+current Monaco word and merges custom results with the language's built-in
+suggestions. Catalog data is sent to the browser with the layout; keep it
+reasonably small.
+
+These are **catalog suggestions, not semantic IntelliSense**. Monaco may offer
+a symbol inside a comment, string, or unrelated scope, and imported aliases or
+local shadowing are not resolved. Results are filtered by the current word
+prefix, not by Python scope or syntax. This extension makes no server request
+while typing; update `completionData` through a Dash callback if the catalog
+changes.
+
+## Jump to and highlight a range
+
+Send a new command by updating the `navigation` prop. Every command has a unique
+`id`, the exact current source snapshot, and a 1-based UTF-16 range with an
+exclusive end:
+
+```python
+@app.callback(
+    Output("script", "navigation"),
+    Input("validation-message", "n_clicks"),
+    State("script", "value"),
+    prevent_initial_call=True,
+)
+def jump_to_message(_clicks, source):
+    line = 8
+    column = 5
+    return {
+        "id": _clicks,
+        "source": source,
+        "range": {
+            "startLineNumber": line,
+            "startColumn": column,
+            "endLineNumber": line,
+            "endColumn": column + len("RangeParameter"),
+        },
+        "reveal": "center",
+        "highlight": True,
+        "focus": True,
+    }
+```
+
+`reveal` accepts `"center"` (default), `"top"` or `"nearest"`. The selected
+range gets an editor decoration that remains until the next navigation command;
+set `highlight=False` to clear it. Focus is enabled by default and can
+be disabled. A stale snapshot or invalid range reports `invalid_navigation`
+instead of navigating to the wrong text. Increment `id` for each command;
+reusing an id intentionally does not repeat it.
 
 ### Find Python identifier occurrences
 

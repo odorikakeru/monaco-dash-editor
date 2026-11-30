@@ -25,6 +25,84 @@ export function validateHoverData(data) {
     return data;
 }
 
+export function validateRange(source, range) {
+    if (typeof source !== 'string' || !range) {
+        throw new Error('A source string and range are required');
+    }
+    const lines = source.split(/\r\n|\r|\n/);
+    const {startLineNumber, startColumn, endLineNumber, endColumn} = range;
+    if (![startLineNumber, startColumn, endLineNumber, endColumn].every(
+        (number) => Number.isInteger(number) && number > 0
+    ) || startLineNumber > endLineNumber ||
+        (startLineNumber === endLineNumber && startColumn >= endColumn) ||
+        endLineNumber > lines.length ||
+        startColumn > lines[startLineNumber - 1].length + 1 ||
+        endColumn > lines[endLineNumber - 1].length + 1) {
+        throw new Error('Ranges must be nonempty, 1-based UTF-16 positions within source');
+    }
+    return range;
+}
+
+export function validateCompletionData(data) {
+    if (data == null) {
+        return null;
+    }
+    if (!Array.isArray(data.items)) {
+        throw new Error('completionData requires an items array');
+    }
+    const names = new Set();
+    const kinds = new Set([
+        'Text', 'Method', 'Function', 'Constructor', 'Field', 'Variable', 'Class',
+        'Struct', 'Interface', 'Module', 'Property', 'Event', 'Operator', 'Unit',
+        'Value', 'Constant', 'Enum', 'EnumMember', 'Keyword', 'Snippet', 'Color',
+        'File', 'Reference', 'Folder', 'TypeParameter', 'User', 'Issue',
+    ]);
+    for (const item of data.items) {
+        if (!item || typeof item.label !== 'string' || !item.label.trim() ||
+            typeof (item.insertText ?? item.label) !== 'string' ||
+            (item.detail != null && typeof item.detail !== 'string') ||
+            (item.documentation != null && typeof item.documentation !== 'string') ||
+            (item.kind != null && !kinds.has(item.kind))) {
+            throw new Error('Each completion item requires a label and valid optional text fields');
+        }
+        if (names.has(item.label)) {
+            throw new Error(`Duplicate completion label: ${item.label}`);
+        }
+        names.add(item.label);
+    }
+    return data;
+}
+
+export function completionItemsAt(data, model, expectedModel, position, monaco) {
+    if (!data || model !== expectedModel) {
+        return {suggestions: []};
+    }
+    const word = model.getWordUntilPosition(position);
+    const range = {
+        startLineNumber: position.lineNumber,
+        endLineNumber: position.lineNumber,
+        startColumn: word.startColumn,
+        endColumn: word.endColumn,
+    };
+    const prefix = word.word.toLocaleLowerCase();
+    return {
+        suggestions: data.items
+            .filter(({label}) => label.toLocaleLowerCase().startsWith(prefix))
+            .map((item) => ({
+                label: item.label,
+                insertText: item.insertText ?? item.label,
+                kind: monaco.languages.CompletionItemKind[item.kind || 'Class'],
+                detail: item.detail,
+                documentation: item.documentation ? {
+                    value: item.documentation,
+                    isTrusted: false,
+                    supportHtml: false,
+                } : undefined,
+                range,
+            })),
+    };
+}
+
 export function hoverAt(data, model, expectedModel, position) {
     if (!data || model !== expectedModel || model.getValue() !== data.source) {
         return null;
